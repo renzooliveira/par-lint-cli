@@ -10,6 +10,46 @@ export interface AstGrepMatch {
   endColumn: number;
 }
 
+type ParsedRoot = ReturnType<ReturnType<typeof parse>['root']>;
+
+const MAX_CACHE_ENTRIES = 64;
+
+const sourceCache = new Map<string, Promise<string>>();
+const rootCache = new Map<string, Promise<ParsedRoot>>();
+
+function cacheSet<V>(cache: Map<string, V>, key: string, value: V): void {
+  if (!cache.has(key) && cache.size >= MAX_CACHE_ENTRIES) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey !== undefined) {
+      cache.delete(oldestKey);
+    }
+  }
+  cache.set(key, value);
+}
+
+function getSource(absPath: string): Promise<string> {
+  const cached = sourceCache.get(absPath);
+  if (cached) return cached;
+
+  const promise = readFile(absPath, 'utf-8');
+  cacheSet(sourceCache, absPath, promise);
+  return promise;
+}
+
+function getRoot(absPath: string, lang: Lang): Promise<ParsedRoot> {
+  const cached = rootCache.get(absPath);
+  if (cached) return cached;
+
+  const promise = getSource(absPath).then((source) => parse(lang, source).root());
+  cacheSet(rootCache, absPath, promise);
+  return promise;
+}
+
+export function clearAstCache(): void {
+  sourceCache.clear();
+  rootCache.clear();
+}
+
 function langFromExtension(ext: string): Lang | null {
   switch (ext) {
     case '.ts':
@@ -35,8 +75,7 @@ export async function findPattern(
 
   if (!lang) return [];
 
-  const source = await readFile(absPath, 'utf-8');
-  const root = parse(lang, source).root();
+  const root = await getRoot(absPath, lang);
   const nodes = root.findAll(pattern);
 
   return nodes.map((node) => {
@@ -61,5 +100,5 @@ export async function countPattern(
 }
 
 export async function readSource(filePath: string, cwd: string): Promise<string> {
-  return readFile(path.resolve(cwd, filePath), 'utf-8');
+  return getSource(path.resolve(cwd, filePath));
 }

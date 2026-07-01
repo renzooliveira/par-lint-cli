@@ -4,6 +4,7 @@ import type { CategorizedFile } from '../discovery/categorizer.js';
 import type { Report, ReportDiff, ReportPerformance, ReportSummary } from '../types/report.js';
 import type { FileCache } from './cache.js';
 import { randomUUID, createHash } from 'node:crypto';
+import { clearAstCache } from '../adapters/ast-grep.js';
 
 export interface RuleDefinition {
   id: string;
@@ -84,6 +85,7 @@ export class RuleRunner {
     cwd: string,
     options?: { cache?: FileCache; hashFn?: (path: string) => Promise<string>; profile?: boolean },
   ): Promise<Report> {
+    clearAstCache();
     const startTime = Date.now();
     const workers = Math.max(1, config.performance.parallel_workers);
     const allFindings: Finding[] = [];
