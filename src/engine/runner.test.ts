@@ -7,6 +7,7 @@ import { parLintConfigSchema } from '../config/schema.js';
 import type { CategorizedFile } from '../discovery/categorizer.js';
 import { createFinding } from './finding.js';
 import { readSource } from '../adapters/ast-grep.js';
+import { FileCache } from './cache.js';
 
 function makeRule(id: string, tags: string[] = ['is_typescript']): RuleDefinition {
   return {
@@ -170,6 +171,100 @@ describe('RuleRunner.runAll cache lifecycle', () => {
       expect(report.findings[0]!.message).toBe('export const value = "new";');
     } finally {
       await rm(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('RuleRunner.runAll cross-file rules', () => {
+  function makeCountingRule(id: string, opts: { crossFile?: boolean } = {}): { rule: RuleDefinition; calls: () => number } {
+    let calls = 0;
+    const rule: RuleDefinition = {
+      id,
+      version: '1.0.0',
+      category: 'test',
+      severity: 'warning',
+      applicable_to: [],
+      ...(opts.crossFile ? { cross_file: true } : {}),
+      async run(file) {
+        calls++;
+        return [createFinding({
+          rule_id: id,
+          file: file.path,
+          line: 1,
+          severity: 'warning',
+          message: `${id} finding`,
+          source_principle: 'test',
+          category: 'test',
+        })];
+      },
+    };
+    return { rule, calls: () => calls };
+  }
+
+  it('with cache active: cacheable rule does not re-run on second run with same hash; cross_file rule re-runs on every run', async () => {
+    const runner = new RuleRunner();
+    const cacheable = makeCountingRule('test/cacheable');
+    const crossFile = makeCountingRule('test/cross-file', { crossFile: true });
+    runner.register(cacheable.rule);
+    runner.register(crossFile.rule);
+
+    const config = parLintConfigSchema.parse({ project: { name: 'test' } });
+    const file: CategorizedFile = { path: 'a.ts', tags: [] };
+    const cache = new FileCache('/tmp/par-lint-cross-file-test-cache.json');
+    const hashFn = async () => 'fixed-hash';
+
+    const report1 = await runner.runAll([file], config, '/tmp', { cache, hashFn });
+    expect(cacheable.calls()).toBe(1);
+    expect(crossFile.calls()).toBe(1);
+
+    const report2 = await runner.runAll([file], config, '/tmp', { cache, hashFn });
+    expect(cacheable.calls()).toBe(1); // cache hit — not re-run
+    expect(crossFile.calls()).toBe(2); // cross-file — re-run every time
+
+    for (const report of [report1, report2]) {
+      expect(report.findings.map((f) => f.rule_id).sort()).toEqual(['test/cacheable', 'test/cross-file']);
+    }
+  });
+
+  it('cache entry contains only the cacheable rule findings, never the cross_file findings', async () => {
+    const runner = new RuleRunner();
+    const cacheable = makeCountingRule('test/cacheable');
+    const crossFile = makeCountingRule('test/cross-file', { crossFile: true });
+    runner.register(cacheable.rule);
+    runner.register(crossFile.rule);
+
+    const config = parLintConfigSchema.parse({ project: { name: 'test' } });
+    const file: CategorizedFile = { path: 'a.ts', tags: [] };
+    const cache = new FileCache('/tmp/par-lint-cross-file-test-cache-2.json');
+    const hashFn = async () => 'fixed-hash';
+
+    await runner.runAll([file], config, '/tmp', { cache, hashFn });
+
+    const cached = cache.lookup('a.ts', 'fixed-hash');
+    expect(cached).not.toBeNull();
+    expect(cached!.map((f) => f.rule_id)).toEqual(['test/cacheable']);
+  });
+
+  it('without cache, both cacheable and cross_file rules run on every runAll call', async () => {
+    const runner = new RuleRunner();
+    const cacheable = makeCountingRule('test/cacheable');
+    const crossFile = makeCountingRule('test/cross-file', { crossFile: true });
+    runner.register(cacheable.rule);
+    runner.register(crossFile.rule);
+
+    const config = parLintConfigSchema.parse({ project: { name: 'test' } });
+    const file: CategorizedFile = { path: 'a.ts', tags: [] };
+
+    const report1 = await runner.runAll([file], config, '/tmp');
+    expect(cacheable.calls()).toBe(1);
+    expect(crossFile.calls()).toBe(1);
+
+    const report2 = await runner.runAll([file], config, '/tmp');
+    expect(cacheable.calls()).toBe(2);
+    expect(crossFile.calls()).toBe(2);
+
+    for (const report of [report1, report2]) {
+      expect(report.findings.map((f) => f.rule_id).sort()).toEqual(['test/cacheable', 'test/cross-file']);
     }
   });
 });

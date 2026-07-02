@@ -14,6 +14,13 @@ export interface RuleDefinition {
   description?: string;
   principle?: string;
   applicable_to: string[];
+  /**
+   * Cross-file rules read files other than the one being analyzed (e.g. a
+   * related spec/test file). Their findings depend on state outside the
+   * current file's hash, so they must never be cached — they are
+   * re-executed on every run, even on a cache hit for the current file.
+   */
+  cross_file?: boolean;
   run(file: CategorizedFile, config: ParLintConfig, cwd: string): Promise<Finding[]>;
 }
 
@@ -50,8 +57,9 @@ export class RuleRunner {
     config: ParLintConfig,
     cwd: string,
     ruleTimings?: Map<string, number>,
+    ruleFilter?: (rule: RuleDefinition) => boolean,
   ): Promise<Finding[]> {
-    const applicable = this.getApplicableRules(file, config);
+    const applicable = this.getApplicableRules(file, config).filter((rule) => (ruleFilter ? ruleFilter(rule) : true));
     const findings: Finding[] = [];
 
     for (const rule of applicable) {
@@ -92,6 +100,9 @@ export class RuleRunner {
     let cacheHits = 0;
     const ruleTimings = options?.profile ? new Map<string, number>() : undefined;
 
+    const isCrossFile = (rule: RuleDefinition) => rule.cross_file === true;
+    const isCacheable = (rule: RuleDefinition) => rule.cross_file !== true;
+
     const processFile = async (file: CategorizedFile): Promise<Finding[]> => {
       if (options?.cache && options.hashFn) {
         try {
@@ -99,11 +110,13 @@ export class RuleRunner {
           const cached = options.cache.lookup(file.path, hash);
           if (cached) {
             cacheHits++;
-            return cached;
+            const crossFileFindings = await this.runFile(file, config, cwd, ruleTimings, isCrossFile);
+            return [...cached, ...crossFileFindings];
           }
-          const findings = await this.runFile(file, config, cwd, ruleTimings);
-          options.cache.store(file.path, hash, findings);
-          return findings;
+          const cacheableFindings = await this.runFile(file, config, cwd, ruleTimings, isCacheable);
+          options.cache.store(file.path, hash, cacheableFindings);
+          const crossFileFindings = await this.runFile(file, config, cwd, ruleTimings, isCrossFile);
+          return [...cacheableFindings, ...crossFileFindings];
         } catch {
           return this.runFile(file, config, cwd, ruleTimings);
         }
