@@ -2,7 +2,7 @@ import type { RuleDefinition } from '../../../engine/runner.js';
 import { readSource } from '../../../adapters/ast-grep.js';
 import { createFinding } from '../../../engine/finding.js';
 
-const TODO_COMMENT_RE = /(\/\/|\/\*|\*)[^\n]*(TODO|FIXME)/i;
+const TODO_COMMENT_RE = /(\/\/|\/\*|\*)[^\n]*(TODO|FIXME|HACK|XXX)/i;
 const DEFAULT_TASK_RE = /#\d+|[A-Z]+-\d+|https?:\/\//;
 
 function taskPattern(value: unknown): RegExp {
@@ -20,7 +20,7 @@ export const unmappedTodoRule: RuleDefinition = {
   version: '1.0.0',
   category: 'hygiene',
   severity: 'warning',
-  description: 'Detects TODO/FIXME comments without a task reference',
+  description: 'Detects TODO/FIXME/HACK/XXX comments without a task reference',
   principle: 'Every TODO should map to tracked work',
   applicable_to: ['is_typescript'],
 
@@ -42,17 +42,17 @@ export const unmappedTodoRule: RuleDefinition = {
         file: file.path,
         line: i + 1,
         severity: 'warning',
-        message: 'TODO/FIXME comment has no mapped task reference.',
+        message: 'TODO/FIXME/HACK/XXX comment has no mapped task reference.',
         source_principle: 'TODO comments should point to tracked work',
         category: 'hygiene',
         fix_complexity: 'S',
         suggested_fix: {
           kind: 'replace',
-          description: 'Add a task reference or remove the TODO/FIXME comment',
+          description: 'Add a task reference or remove the TODO/FIXME/HACK/XXX comment',
         },
         evidence_trail: [{
           tool: 'regex',
-          query: { pattern: 'TODO|FIXME without task', file: file.path },
+          query: { pattern: 'TODO|FIXME|HACK|XXX without task', file: file.path },
           result: { line: i + 1 },
           timestamp: new Date().toISOString(),
           cache_hit: false,

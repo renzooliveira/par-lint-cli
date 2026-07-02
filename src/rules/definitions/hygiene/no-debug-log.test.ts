@@ -1,4 +1,4 @@
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it, expect } from 'vitest';
@@ -10,6 +10,7 @@ const config = parLintConfigSchema.parse({ project: { name: 'test' } });
 
 async function writeFixture(fileName: string, source: string): Promise<string> {
   const cwd = await mkdtemp(path.join(tmpdir(), 'par-lint-no-debug-log-'));
+  await mkdir(path.dirname(path.join(cwd, fileName)), { recursive: true });
   await writeFile(path.join(cwd, fileName), source);
   return cwd;
 }
@@ -56,5 +57,22 @@ describe('hygiene/no-debug-log', () => {
     const findings = await noDebugLogRule.run(categorizeFile('debug.service.test.ts'), config, cwd);
 
     expect(findings).toHaveLength(0);
+  });
+
+  it('skips CLI output paths', async () => {
+    const source = `
+      export function run(): void {
+        console.log('designed output');
+        console.debug('designed debug output');
+        debugger;
+      }
+    `;
+
+    for (const fileName of ['src/cli/run.ts', 'src/commands/run.ts', 'src/bin/run.ts']) {
+      const cwd = await writeFixture(fileName, source);
+      const findings = await noDebugLogRule.run(categorizeFile(fileName), config, cwd);
+
+      expect(findings).toHaveLength(0);
+    }
   });
 });

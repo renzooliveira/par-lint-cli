@@ -59,12 +59,12 @@ interface ClaudeContextOutput {
 
 describe('YAML Rules E2E', () => {
   describe('regex mode rules fire via CLI', () => {
-    it('detects console.log via hygiene/console-log-in-production', { timeout: 20000 }, () => {
-      const { stdout } = run(`review --target "${FIXTURE}" --json --no-cache --rule hygiene/console-log-in-production`);
+    it('detects console.log via hygiene/no-debug-log', { timeout: 20000 }, () => {
+      const { stdout } = run(`review --target "${FIXTURE}" --json --no-cache --rule hygiene/no-debug-log`);
       const report: Report = JSON.parse(stdout);
 
       expect(report.findings.length).toBeGreaterThanOrEqual(2);
-      expect(report.findings.every(f => f.rule_id === 'hygiene/console-log-in-production')).toBe(true);
+      expect(report.findings.every(f => f.rule_id === 'hygiene/no-debug-log')).toBe(true);
 
       const serviceFinding = report.findings.find(f => f.file.includes('app.service.ts'));
       expect(serviceFinding).toBeDefined();

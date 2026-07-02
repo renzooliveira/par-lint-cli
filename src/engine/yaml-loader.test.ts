@@ -987,12 +987,12 @@ describe('compileYamlRule', () => {
     it('loads and compiles a real YAML rule file', async () => {
       const cwd = path.resolve(import.meta.dirname, '../..');
       const rules = await loadYamlRules(
-        ['rules/yaml/hygiene/console-log-in-production.yaml'],
+        ['rules/yaml/naming/interface-prefix.yaml'],
         cwd,
       );
 
       expect(rules).toHaveLength(1);
-      expect(rules[0]!.id).toBe('hygiene/console-log-in-production');
+      expect(rules[0]!.id).toBe('naming/interface-prefix');
       expect(rules[0]!.severity).toBe('warning');
       expect(typeof rules[0]!.run).toBe('function');
     });
@@ -1005,15 +1005,15 @@ describe('compileYamlRule', () => {
     it('loads YAML rule that produces findings', async () => {
       const cwd = path.resolve(import.meta.dirname, '../..');
       const rules = await loadYamlRules(
-        ['rules/yaml/hygiene/console-log-in-production.yaml'],
+        ['rules/yaml/naming/interface-prefix.yaml'],
         cwd,
       );
       const rule = rules[0]!;
 
-      mockSource("console.log('test');\nconsole.error('ok');");
-      const findings = await rule.run(makeFile('src/app.ts'), defaultConfig, cwd);
+      mockSource('export interface IUser {}\nexport interface User {}');
+      const findings = await rule.run(makeFile('src/user.ts'), defaultConfig, cwd);
       expect(findings).toHaveLength(1);
-      expect(findings[0]!.message).toContain('console.log()');
+      expect(findings[0]!.message).toContain('IUser');
     });
   });
 });

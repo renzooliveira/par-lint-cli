@@ -15,17 +15,19 @@ async function writeFixture(fileName: string, source: string): Promise<string> {
 }
 
 describe('hygiene/unmapped-todo', () => {
-  it('flags TODO and FIXME comments without task references', async () => {
+  it('flags TODO, FIXME, HACK and XXX comments without task references', async () => {
     const cwd = await writeFixture('todo.service.ts', `
       // TODO remove this workaround
       export function run(): void {
         // FIXME handle edge case
+        // HACK bypass until refactor
+        // XXX revisit this branch
       }
     `);
     const findings = await unmappedTodoRule.run(categorizeFile('todo.service.ts'), config, cwd);
 
-    expect(findings).toHaveLength(2);
-    expect(findings.map((finding) => finding.line)).toEqual([2, 4]);
+    expect(findings).toHaveLength(4);
+    expect(findings.map((finding) => finding.line)).toEqual([2, 4, 5, 6]);
     expect(findings[0]!.rule_id).toBe('hygiene/unmapped-todo');
   });
 
@@ -34,6 +36,12 @@ describe('hygiene/unmapped-todo', () => {
       // TODO #123 remove this workaround
       // TODO PROJ-42 remove this workaround
       // FIXME https://example.com/task/42 remove this workaround
+      // HACK #123 bypass until refactor
+      // HACK PROJ-42 bypass until refactor
+      // HACK https://example.com/task/42 bypass until refactor
+      // XXX #123 revisit this branch
+      // XXX PROJ-42 revisit this branch
+      // XXX https://example.com/task/42 revisit this branch
     `);
     const findings = await unmappedTodoRule.run(categorizeFile('mapped.service.ts'), config, cwd);
 

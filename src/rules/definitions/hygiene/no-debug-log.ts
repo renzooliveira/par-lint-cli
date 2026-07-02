@@ -3,6 +3,7 @@ import { readSource } from '../../../adapters/ast-grep.js';
 import { createFinding } from '../../../engine/finding.js';
 
 const DEBUG_RE = /\bconsole\.(log|debug)\s*\(|^\s*debugger\s*;/;
+const CLI_OUTPUT_PATH_RE = /(^|[/\\])(cli|commands|bin)([/\\]|$)/;
 
 function isTrivialCommentOrString(line: string, index: number): boolean {
   const before = line.slice(0, index);
@@ -25,7 +26,12 @@ export const noDebugLogRule: RuleDefinition = {
   applicable_to: ['is_typescript'],
 
   async run(file, _config, cwd) {
-    if (!file.path.endsWith('.ts') || file.path.endsWith('.test.ts') || file.path.endsWith('.spec.ts')) return [];
+    if (
+      !file.path.endsWith('.ts')
+      || file.path.endsWith('.test.ts')
+      || file.path.endsWith('.spec.ts')
+      || CLI_OUTPUT_PATH_RE.test(file.path)
+    ) return [];
 
     const source = await readSource(file.path, cwd);
     const lines = source.split('\n');
