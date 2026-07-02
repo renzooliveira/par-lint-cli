@@ -1,0 +1,21 @@
+rule:
+  id: custom/component-missing-spec
+  version: 1.0.0
+  category: test
+  severity: warning
+  description: Detects Angular components without a matching spec file
+  principle: Components without unit test specs risk unverified behavior regressions
+  applicable_to: [is_component]
+
+  mode: related-file
+  related_file:
+    transform:
+      from: '\.component\.ts$'
+      to: '.component.spec.ts'
+    must_exist: true
+
+  message_template: 'Component is missing its test spec at "{related}".'
+  fix_complexity: M
+  suggested_fix:
+    kind: manual
+    description: 'Create the spec file at {related}'

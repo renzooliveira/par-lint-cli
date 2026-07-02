@@ -2,3 +2,5 @@ schema_version: "1.0"
 project:
   name: yaml-rules-test
   stack: angular
+custom_rules:
+  - custom-rules/**/*.yaml

@@ -121,6 +121,26 @@ describe('YAML Rules E2E', () => {
     });
   });
 
+  describe('related-file mode rules fire via CLI', () => {
+    it('flags a component missing its spec via custom/component-missing-spec', { timeout: 20000 }, () => {
+      const { stdout } = run(`review --target "${FIXTURE}" --json --no-cache --rule custom/component-missing-spec`);
+      const report: Report = JSON.parse(stdout);
+
+      const noSpecFinding = report.findings.find(f => f.file.includes('no-spec.component.ts'));
+      expect(noSpecFinding).toBeDefined();
+      expect(noSpecFinding!.line).toBe(1);
+      expect(noSpecFinding!.message).toContain('no-spec.component.spec.ts');
+    });
+
+    it('does not flag a component that already has a matching spec', { timeout: 20000 }, () => {
+      const { stdout } = run(`review --target "${FIXTURE}" --json --no-cache --rule custom/component-missing-spec`);
+      const report: Report = JSON.parse(stdout);
+
+      const hasSpecFinding = report.findings.find(f => f.file.includes('has-spec.component.ts'));
+      expect(hasSpecFinding).toBeUndefined();
+    });
+  });
+
   describe('claude-context format', () => {
     it('produces valid schema with scan + issues', { timeout: 20000 }, () => {
       const { stdout } = run(`review --target "${FIXTURE}" --output claude-context --no-cache --max-issues 0`);
