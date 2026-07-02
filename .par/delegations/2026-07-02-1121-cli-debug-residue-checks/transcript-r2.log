@@ -1,0 +1,199 @@
+[0m
+> build · gpt-5.5
+[0m
+Vou tratar o `brief-r2.md` como fonte de verdade, primeiro delimitando exatamente o boundary e os comandos permitidos antes de qualquer edição.
+[0m→ [0mSkill "par-focus"
+## Intake — cli-debug-residue-checks r2
+- RESTATE: executar exatamente o `brief-r2.md`, respeitando boundary, TDD, DoD e registrando `result-r2.md`.
+- ARTIFACT: fix/test/documentação de resultado, conforme o brief definir.
+- SCOPE: inclui apenas o que o `brief-r2.md` autorizar; exclui commit, build (`npm run build`/`tsup`) e qualquer arquivo fora do boundary.
+- ASSUMPTIONS: o brief contém critérios suficientes para execução sem nova pergunta; comandos de leitura, testes permitidos e `git diff/status` são necessários para evidência e auditoria.
+- ROUTE: par-focus + fluxo de bug/fix orientado pelo brief.
+- Confidence: todos ≥95%.
+[0m→ [0mRead .par/delegations/2026-07-02-1121-cli-debug-residue-checks/brief-r2.md
+O brief permite edição apenas em 7 caminhos mais deleções YAML e exige TDD red/green. Vou verificar baseline/estrutura e ler somente os arquivos dentro do boundary antes de escrever testes.
+[0m
+[0m# [0mTodos
+[•] Verificar baseline git e arquivos dentro do boundary
+[ ] Adicionar testes RED para no-debug-log e unmapped-todo
+[ ] Implementar porte mínimo nas regras TS e ajustes de testes CLI/YAML
+[ ] Remover 3 regras YAML e verificar contagem
+[ ] Rodar vitest completo permitido e auditoria de diff/status
+[ ] Gravar result-r2.md com DoD e evidência verbatim
+[0m
+[0m→ [0mRead e2e/yaml-rules.test.ts[90m [offset=1, limit=100][0m
+[0m→ [0mRead src/rules/definitions/hygiene/no-debug-log.ts
+[0m→ [0mRead src/rules/definitions/hygiene/no-debug-log.test.ts
+[0m→ [0mRead src/rules/definitions/hygiene/unmapped-todo.ts
+[0m→ [0mRead src/rules/definitions/hygiene/unmapped-todo.test.ts
+[0m✱ [0mGlob "CLAUDE.md"[90m in . · 0 matches[0m
+[0m→ [0mRead src/engine/yaml-loader.test.ts[90m [offset=950, limit=90][0m
+[0m
+[0m$ [0mgit status --porcelain && git rev-parse --short HEAD
+?? .par/architecture/
+?? .par/delegations/2026-07-02-1121-cli-debug-residue-checks/brief-r2.md
+?? .par/delegations/2026-07-02-1121-cli-debug-residue-checks/transcript-r2.log
+efa2057
+[0m
+Baseline divergente do brief: além de `?? .par/architecture/`, já existem `brief-r2.md` e `transcript-r2.log` não rastreados no diretório da delegação. Não vou tocar no transcript; o `result-r2.md` será adicionado como saída exigida.
+[0m✗ [0mRead rules/yaml/naming/component-selector-prefix.yaml failed
+[91m[1mError: [0mFile not found: /home/renzo/projects/par-systems/par-dev-tools-cli/rules/yaml/naming/component-selector-prefix.yaml
+[0m✱ [0mGlob "rules/yaml/naming/*.yaml"[90m in . · 9 matches[0m
+[0m→ [0mRead package.json[90m [limit=120][0m
+[0m→ [0mRead rules/yaml/hygiene/console-log-in-production.yaml
+Projeto não tem `CLAUDE.md`. O padrão das regras TS é teste unitário direto com fixture temporária e `categorizeFile`; vou replicar esse padrão em `no-debug-log.test.ts` e `unmapped-todo.test.ts`.
+[0m→ [0mRead rules/yaml/naming/interface-prefix.yaml
+Vou escrever primeiro os testes RED para os comportamentos portados, sem alterar ainda as implementações.
+[0m% [0mPatch 1 file
+Atenção: ao adicionar o teste de paths nested precisei ajustar o helper do próprio arquivo para criar diretórios temporários. Isso permanece dentro do boundary e só viabiliza o cenário RED.
+[0m% [0mPatch 1 file
+Vou rodar somente os testes unitários alterados para capturar o RED exigido antes do GREEN.
+[0m
+[0m$ [0mnpx vitest run src/rules/definitions/hygiene/no-debug-log.test.ts src/rules/definitions/hygiene/unmapped-todo.test.ts
+RUN  v4.1.5 /home/renzo/projects/par-systems/par-dev-tools-cli
+
+ ❯ src/rules/definitions/hygiene/unmapped-todo.test.ts (4 tests | 1 failed) 17ms
+     × flags TODO, FIXME, HACK and XXX comments without task references 11ms
+ ❯ src/rules/definitions/hygiene/no-debug-log.test.ts (4 tests | 1 failed) 18ms
+     × skips CLI output paths 7ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/rules/definitions/hygiene/no-debug-log.test.ts > hygiene/no-debug-log > skips CLI output paths
+AssertionError: expected [ { …(21) }, { …(21) }, { …(21) } ] to have a length of +0 but got 3
+
+- Expected
++ Received
+
+- 0
++ 3
+
+ ❯ src/rules/definitions/hygiene/no-debug-log.test.ts:75:24
+     73|       const findings = await noDebugLogRule.run(categorizeFile(fileNam…
+     74|
+     75|       expect(findings).toHaveLength(0);
+       |                        ^
+     76|     }
+     77|   });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  src/rules/definitions/hygiene/unmapped-todo.test.ts > hygiene/unmapped-todo > flags TODO, FIXME, HACK and XXX comments without task references
+AssertionError: expected [ { …(21) }, { …(21) } ] to have a length of 4 but got 2
+
+- Expected
++ Received
+
+- 4
++ 2
+
+ ❯ src/rules/definitions/hygiene/unmapped-todo.test.ts:29:22
+     27|     const findings = await unmappedTodoRule.run(categorizeFile('todo.s…
+     28|
+     29|     expect(findings).toHaveLength(4);
+       |                      ^
+     30|     expect(findings.map((finding) => finding.line)).toEqual([2, 4, 5, …
+     31|     expect(findings[0]!.rule_id).toBe('hygiene/unmapped-todo');
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  2 failed (2)
+      Tests  2 failed | 6 passed (8)
+   Start at  08:58:12
+   Duration  315ms (transform 121ms, setup 0ms, import 315ms, tests 35ms, environment 0ms)
+[0m
+[0m# [0mTodos
+[✓] Verificar baseline git e arquivos dentro do boundary
+[✓] Adicionar testes RED para no-debug-log e unmapped-todo
+[•] Implementar porte mínimo nas regras TS e ajustes de testes CLI/YAML
+[ ] Remover 3 regras YAML e verificar contagem
+[ ] Rodar vitest completo permitido e auditoria de diff/status
+[ ] Gravar result-r2.md com DoD e evidência verbatim
+[0m
+Os testes RED falharam exatamente nos dois comportamentos esperados. Agora vou fazer o menor porte nas regras TS e re-apontar testes que dependiam da YAML removida.
+[0m% [0mPatch 4 files
+[0m
+[0m$ [0mnpx vitest run src/rules/definitions/hygiene/no-debug-log.test.ts src/rules/definitions/hygiene/unmapped-todo.test.ts src/engine/yaml-loader.test.ts e2e/yaml-rules.test.ts
+RUN  v4.1.5 /home/renzo/projects/par-systems/par-dev-tools-cli
+
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+
+ Test Files  4 passed (4)
+      Tests  92 passed (92)
+   Start at  08:59:36
+   Duration  9.64s (transform 295ms, setup 0ms, import 549ms, tests 9.48s, environment 1ms)
+[0m
+O GREEN parcial passou nos arquivos afetados. Vou remover agora as três YAML aposentadas; se a pasta ficar vazia, removo a pasta apenas se isso não afetar testes.
+[0m% [0mPatch 3 files
+Como `apply_patch` removeu os arquivos, vou checar se `rules/yaml/hygiene/` ficou vazia; se estiver, removerei apenas o diretório vazio.
+[0m→ [0mRead rules/yaml/hygiene
+A pasta `rules/yaml/hygiene/` está vazia; vou removê-la com `rmdir` e validar com a suíte permitida.
+[0m
+[0m$ [0mrmdir rules/yaml/hygiene
+(no output)
+[0m
+[0m# [0mTodos
+[✓] Verificar baseline git e arquivos dentro do boundary
+[✓] Adicionar testes RED para no-debug-log e unmapped-todo
+[✓] Implementar porte mínimo nas regras TS e ajustes de testes CLI/YAML
+[•] Remover 3 regras YAML e verificar contagem
+[ ] Rodar vitest completo permitido e auditoria de diff/status
+[ ] Gravar result-r2.md com DoD e evidência verbatim
+[0m
+Vou executar as verificações de DoD permitidas: contagem YAML, suíte `npx vitest run`, HEAD/status e auditoria de diff.
+[0m$ [0mfind rules/yaml -name '*.yaml' | wc -l
+59
+[0m
+[0m$ [0mgit status --porcelain
+M e2e/yaml-rules.test.ts
+ D rules/yaml/hygiene/console-log-in-production.yaml
+ D rules/yaml/hygiene/debugger-statement.yaml
+ D rules/yaml/hygiene/todo-without-ticket.yaml
+ M src/engine/yaml-loader.test.ts
+ M src/rules/definitions/hygiene/no-debug-log.test.ts
+ M src/rules/definitions/hygiene/no-debug-log.ts
+ M src/rules/definitions/hygiene/unmapped-todo.test.ts
+ M src/rules/definitions/hygiene/unmapped-todo.ts
+?? .par/architecture/
+?? .par/delegations/2026-07-02-1121-cli-debug-residue-checks/brief-r2.md
+?? .par/delegations/2026-07-02-1121-cli-debug-residue-checks/transcript-r2.log
+[0m
+[0m$ [0mgit rev-parse --short HEAD
+efa2057
+[0m
+[0m$ [0mgit diff --stat
+e2e/yaml-rules.test.ts                              |  6 +++---
+ rules/yaml/hygiene/console-log-in-production.yaml   | 17 -----------------
+ rules/yaml/hygiene/debugger-statement.yaml          | 15 ---------------
+ rules/yaml/hygiene/todo-without-ticket.yaml         | 15 ---------------
+ src/engine/yaml-loader.test.ts                      | 12 ++++++------
+ src/rules/definitions/hygiene/no-debug-log.test.ts  | 20 +++++++++++++++++++-
+ src/rules/definitions/hygiene/no-debug-log.ts       |  8 +++++++-
+ src/rules/definitions/hygiene/unmapped-todo.test.ts | 14 +++++++++++---
+ src/rules/definitions/hygiene/unmapped-todo.ts      | 10 +++++-----
+ 9 files changed, 51 insertions(+), 66 deletions(-)
+[0m
