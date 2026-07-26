@@ -18,8 +18,9 @@ function makeReport(findings: Report['findings'], root = '/tmp'): Report {
     par_lint_version: '0.1.0',
     timestamp: '2026-04-26T00:00:00Z',
     project: { name: 'test', root, git_sha: '', git_branch: '' },
-    summary: { total_findings: findings.length, by_severity: {}, by_category: {}, by_confidence_band: {}, by_status: {} },
+    summary: { total_findings: findings.length, total_abstentions: 0, by_severity: {}, by_category: {}, by_confidence_band: {}, by_status: {} },
     findings,
+    abstentions: [],
     diff: { new_findings: [], resolved_findings: [], persistent_findings: [], stale_findings: [] },
     performance: { total_duration_ms: 100, by_tool: {}, cache_hit_rate: 0, files_analyzed: 5 },
   };

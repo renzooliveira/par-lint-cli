@@ -6,6 +6,9 @@ import type { FileCache } from './cache.js';
 import { randomUUID, createHash } from 'node:crypto';
 import { clearAstCache } from '../adapters/ast-grep.js';
 import { FINDINGS_SCHEMA_VERSION } from './finding.js';
+import type { Abstention, FactRule } from '../facts/rule.js';
+import { getFactStore } from '../facts/store.js';
+import { createFactQuery } from '../facts/query.js';
 
 export interface RuleDefinition {
   id: string;
@@ -27,9 +30,14 @@ export interface RuleDefinition {
 
 export class RuleRunner {
   private rules: RuleDefinition[] = [];
+  private factRules: FactRule[] = [];
 
   register(rule: RuleDefinition): void {
     this.rules.push(rule);
+  }
+
+  registerFactRules(rules: FactRule[]): void {
+    this.factRules.push(...rules);
   }
 
   registerMany(rules: RuleDefinition[]): void {
@@ -44,13 +52,45 @@ export class RuleRunner {
   }
 
   getApplicableRules(file: CategorizedFile, config: ParLintConfig): RuleDefinition[] {
-    return this.rules.filter((rule) => {
-      const ruleConfig = config.rules[rule.id];
-      if (ruleConfig && ruleConfig.enabled === false) return false;
+    return this.rules.filter((rule) => isApplicable(rule, file, config));
+  }
 
-      if (rule.applicable_to.length === 0) return true;
-      return rule.applicable_to.some((tag) => file.tags.includes(tag as CategorizedFile['tags'][number]));
+  /**
+   * Fact rules run on every pass, never through the file cache. The cache holds
+   * findings alone, so a rule skipped on a cache hit would lose its abstentions
+   * — and the output would then say something different about identical code
+   * depending on whether the cache happened to be warm.
+   */
+  private async runFactRules(
+    file: CategorizedFile,
+    config: ParLintConfig,
+    cwd: string,
+  ): Promise<{ findings: Finding[]; abstentions: Abstention[] }> {
+    const applicable = this.factRules.filter((rule) => {
+      if (!isApplicable(rule, file, config)) return false;
+      const exclude = config.rules[rule.id]?.exclude;
+      return !(exclude?.length && matchesAnyGlob(file.path, exclude));
     });
+
+    if (applicable.length === 0) return { findings: [], abstentions: [] };
+
+    const store = await getFactStore(file.path, cwd);
+    const query = createFactQuery(store);
+    const findings: Finding[] = [];
+    const abstentions: Abstention[] = [];
+
+    for (const rule of applicable) {
+      const result = rule.evaluate({ store, query, file, config });
+      const severity = config.rules[rule.id]?.severity;
+
+      for (const finding of result.findings) {
+        if (severity) finding.severity = severity;
+        findings.push(finding);
+      }
+      abstentions.push(...result.abstentions);
+    }
+
+    return { findings, abstentions };
   }
 
   async runFile(
@@ -98,6 +138,7 @@ export class RuleRunner {
     const startTime = Date.now();
     const workers = Math.max(1, config.performance.parallel_workers);
     const allFindings: Finding[] = [];
+    const allAbstentions: Abstention[] = [];
     let cacheHits = 0;
     const ruleTimings = options?.profile ? new Map<string, number>() : undefined;
 
@@ -127,9 +168,15 @@ export class RuleRunner {
 
     for (let i = 0; i < files.length; i += workers) {
       const chunk = files.slice(i, i + workers);
-      const results = await Promise.all(chunk.map(processFile));
-      for (const findings of results) {
-        allFindings.push(...findings);
+      const results = await Promise.all(
+        chunk.map(async (file) => ({
+          findings: await processFile(file),
+          facts: await this.runFactRules(file, config, cwd),
+        })),
+      );
+      for (const { findings, facts } of results) {
+        allFindings.push(...findings, ...facts.findings);
+        allAbstentions.push(...facts.abstentions);
       }
     }
 
@@ -137,7 +184,7 @@ export class RuleRunner {
     const cacheRate = files.length > 0 ? cacheHits / files.length : 0;
     const byRule = ruleTimings ? Object.fromEntries(ruleTimings) : {};
 
-    return buildReport(allFindings, config, cwd, duration, files.length, cacheRate, byRule);
+    return buildReport(allFindings, allAbstentions, config, cwd, duration, files.length, cacheRate, byRule);
   }
 
   get registeredRules(): RuleDefinition[] {
@@ -145,8 +192,21 @@ export class RuleRunner {
   }
 }
 
+function isApplicable(
+  rule: { id: string; applicable_to: string[] },
+  file: CategorizedFile,
+  config: ParLintConfig,
+): boolean {
+  const ruleConfig = config.rules[rule.id];
+  if (ruleConfig && ruleConfig.enabled === false) return false;
+
+  if (rule.applicable_to.length === 0) return true;
+  return rule.applicable_to.some((tag) => file.tags.includes(tag as CategorizedFile['tags'][number]));
+}
+
 function buildReport(
   findings: Finding[],
+  abstentions: Abstention[],
   config: ParLintConfig,
   cwd: string,
   durationMs: number,
@@ -156,6 +216,7 @@ function buildReport(
 ): Report {
   const summary: ReportSummary = {
     total_findings: findings.length,
+    total_abstentions: abstentions.length,
     by_severity: countBy(findings, (f) => f.severity),
     by_category: countBy(findings, (f) => f.category),
     by_confidence_band: countBy(findings, (f) => f.confidence_band),
@@ -189,6 +250,7 @@ function buildReport(
     },
     summary,
     findings,
+    abstentions,
     diff,
     performance,
   };
