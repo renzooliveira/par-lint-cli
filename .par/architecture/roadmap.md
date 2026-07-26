@@ -212,10 +212,11 @@ no output.
 migrada — o contrato `FactRule` é o 4.2. Duas decisões abertas da spec fecharam: escopo por arquivo
 e store chaveado por hash de conteúdo, o que encaminha o item 2.4.
 
-Baseline de custo, medida sequencialmente sobre os 193 arquivos de `src/`: **5.505 fatos, mediana de
-1,67 ms por arquivo** (p95 3,66 ms, máximo 12,85 ms, 378 ms somados). O risco declarado na spec é o
+Baseline de custo, medida sequencialmente sobre os 193 arquivos de `src/`: **5.879 fatos, mediana de
+1,98 ms por arquivo** (p95 6,08 ms, máximo 25,83 ms, 523 ms somados). O risco declarado na spec é o
 crescimento desse custo conforme o schema se amplia; é contra estes números que as fases seguintes
-serão julgadas.
+serão julgadas. A medição foi refeita após o review externo: os 374 fatos acima da primeira leitura
+(5.505) são acessos que a dobra de cadeia perdia, e a remedição correu com a máquina sob carga.
 
 ---
 

@@ -66,6 +66,11 @@ morre no primeiro commit.
 **Normalização obrigatória:** o receptor implícito é sempre `this` na tabela `refs`, qualquer que
 seja a linguagem de origem. Extratores futuros traduzem para essa forma.
 
+**Validado na fase 1 (review externo):** `kind` usa `lambda`, não `arrow` — o nome do nó da gramática
+TS fica só no mapeamento do extrator. `owner` carrega o **id** da classe, não o nome, porque um
+arquivo pode ter duas classes homônimas, e uma closure escrita dentro de um método não é membro
+declarado da classe.
+
 ### Contrato de regra
 
 ```ts
@@ -151,8 +156,10 @@ Ajustes de rota encontrados no código durante a execução:
   um scan real compraria o número ao preço de trabalho que ninguém usa. O campo flui para o `by_tool`
   do relatório assim que o runner passar a extrair de verdade.
 
-**Baseline de custo** (sequencial, 193 arquivos de `src/`): 5.505 fatos, mediana 1,67 ms/arquivo,
-p95 3,66 ms, máximo 12,85 ms, 378 ms somados.
+**Baseline de custo** (sequencial, 193 arquivos de `src/`): 5.879 fatos, mediana 1,98 ms/arquivo,
+p95 6,08 ms, máximo 25,83 ms, 523 ms somados. A primeira medição da fase deu 5.505 fatos e 378 ms;
+os 374 fatos a mais são os acessos que a dobra de cadeia descartava (achado do review), e a
+remedição correu com a máquina sob carga, então o tempo maior é teto, não custo puro do conserto.
 
 ### Fase 2 — Contrato e tiers (4.2)
 
