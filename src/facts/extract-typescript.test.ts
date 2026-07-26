@@ -41,10 +41,24 @@ describe('facts/extract-typescript functions', () => {
     expect(store.functions).toHaveLength(1);
     expect(store.functions[0]).toMatchObject({
       name: 'handle',
-      owner: 'Svc',
+      owner: 'c0',
       kind: 'method',
       paramCount: 1,
     });
+  });
+
+  // Owner means "declared by", not "written inside". A closure created by a
+  // method is not a member of the class, and counting it as one would make
+  // methodCount and the class view disagree.
+  it('does not lend the class to a function nested in a method', async () => {
+    const store = await extract(
+      `class Cart {\n  total(): number {\n    const helper = () => 1;\n    return helper();\n  }\n}\n`,
+    );
+
+    expect(store.functions.map((fn) => ({ name: fn.name, owner: fn.owner }))).toEqual([
+      { name: 'total', owner: 'c0' },
+      { name: 'helper', owner: null },
+    ]);
   });
 
   // The schema declares these three kinds, so an extractor that folds them into

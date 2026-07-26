@@ -80,7 +80,7 @@ export function createFactQuery(store: FactStore): FactQuery {
       return {
         class: cls,
         fields: fieldsByClass.get(classId) ?? [],
-        methods: methodsByOwner.get(cls.name) ?? [],
+        methods: methodsByOwner.get(cls.id) ?? [],
       };
     },
 

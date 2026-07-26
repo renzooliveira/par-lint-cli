@@ -5,8 +5,8 @@ import { createFactQuery } from './query.js';
 const STORE: FactStore = {
   file: 'order.service.ts',
   functions: [
-    { id: 'f0', name: 'total', owner: 'Cart', kind: 'method', line: 4, endLine: 8, paramCount: 1, lineCount: 5 },
-    { id: 'f1', name: 'clear', owner: 'Cart', kind: 'method', line: 10, endLine: 11, paramCount: 0, lineCount: 2 },
+    { id: 'f0', name: 'total', owner: 'c0', kind: 'method', line: 4, endLine: 8, paramCount: 1, lineCount: 5 },
+    { id: 'f1', name: 'clear', owner: 'c0', kind: 'method', line: 10, endLine: 11, paramCount: 0, lineCount: 2 },
   ],
   params: [
     { functionId: 'f0', name: 'order', typeText: 'Order', isPrimitive: false, position: 0 },
@@ -43,6 +43,27 @@ describe('facts/query byClass', () => {
     expect(view?.class.name).toBe('Cart');
     expect(view?.fields.map((f) => f.name)).toEqual(['items']);
     expect(view?.methods.map((m) => m.name)).toEqual(['total', 'clear']);
+  });
+
+  // Two classes may legitimately share a name in one file. Indexing methods by
+  // name would merge them, and a god-class rule would then accuse both.
+  it('keeps two classes of the same name apart', () => {
+    const store: FactStore = {
+      ...STORE,
+      functions: [
+        { id: 'f0', name: 'sell', owner: 'c0', kind: 'method', line: 2, endLine: 2, paramCount: 0, lineCount: 1 },
+        { id: 'f1', name: 'help', owner: 'c1', kind: 'method', line: 6, endLine: 6, paramCount: 0, lineCount: 1 },
+      ],
+      classes: [
+        { id: 'c0', name: 'Service', line: 1, methodCount: 1, fieldCount: 0 },
+        { id: 'c1', name: 'Service', line: 5, methodCount: 1, fieldCount: 0 },
+      ],
+      fields: [],
+    };
+    const query = createFactQuery(store);
+
+    expect(query.byClass('c0')?.methods.map((m) => m.name)).toEqual(['sell']);
+    expect(query.byClass('c1')?.methods.map((m) => m.name)).toEqual(['help']);
   });
 });
 

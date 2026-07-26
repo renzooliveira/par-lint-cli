@@ -112,14 +112,10 @@ interface Tables {
   refs: RefFact[];
 }
 
-interface Owner {
-  id: string;
-  name: string;
-}
-
 /** What the walk knows about where it currently is in the tree. */
 interface Scope {
-  owner: Owner | null;
+  /** Id of the class whose body the walk is directly inside. */
+  owner: string | null;
   /** Binding name to lend to an anonymous function held by a declarator. */
   hint: string | null;
   functionId: string | null;
@@ -193,20 +189,23 @@ function walk(node: AstNode, scope: Scope, state: State): void {
     const parameters = parameterNodes(node);
     tables.params.push(...parameters.map((param, position) => toParamFact(param, id, position)));
     tables.functions.push(
-      toFunctionFact(node, kind, scope.owner?.name ?? null, scope.hint, tables.functions.length, parameters.length),
+      toFunctionFact(node, kind, scope.owner, scope.hint, tables.functions.length, parameters.length),
     );
     next.functionId = id;
+    // Whatever this function declares inside itself belongs to the function,
+    // not to the class the function is a member of.
+    next.owner = null;
   }
 
   if (nodeKind === 'class_declaration') {
     const classFact = toClassFact(node, tables.classes.length);
     tables.classes.push(classFact);
-    next.owner = { id: classFact.id, name: classFact.name };
+    next.owner = classFact.id;
   }
 
   if (nodeKind === FIELD_KIND && scope.owner) {
     tables.fields.push({
-      classId: scope.owner.id,
+      classId: scope.owner,
       name: node.field('name')?.text() ?? '(anonymous)',
       typeText: typeTextOf(node),
       line: node.range().start.line + 1,

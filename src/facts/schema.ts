@@ -13,7 +13,11 @@ export type FunctionKind = 'function' | 'method' | 'lambda' | 'constructor' | 'g
 export interface FunctionFact {
   id: string;
   name: string;
-  /** Declaring class, or null when the function stands on its own. */
+  /**
+   * Id of the class that declares this function, or null when it stands on its
+   * own. An id rather than a name because one file may hold two classes of the
+   * same name, and a nested closure is not a member of the class it sits in.
+   */
   owner: string | null;
   kind: FunctionKind;
   line: number;
