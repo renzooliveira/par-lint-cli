@@ -229,7 +229,6 @@ export const ALL_RULES: RuleDefinition[] = [
   constructorInjectionRule,
   typeAssertionWithoutGuardRule,
   mutatingArrayMethodRule,
-  lawOfDemeterRule,
   preferIonComponentRule,
   ngoninitForDataLoadingRule,
   ionicmoduleInStandaloneRule,
@@ -302,4 +301,5 @@ export const ALL_RULES: RuleDefinition[] = [
 /** Rules evaluated over the fact store, registered apart from the file-reading ones. */
 export const ALL_FACT_RULES: FactRule[] = [
   primitiveObsessionRule,
+  lawOfDemeterRule,
 ];

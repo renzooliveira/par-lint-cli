@@ -18,8 +18,8 @@ describe('integration: full pipeline', () => {
   it('registers all rules', () => {
     const runner = new RuleRunner();
     runner.registerMany(ALL_RULES);
-    expect(runner.registeredRules).toHaveLength(147);
-    expect(ALL_FACT_RULES).toHaveLength(1);
+    expect(runner.registeredRules).toHaveLength(146);
+    expect(ALL_FACT_RULES).toHaveLength(2);
   });
 
   it('runs all rules against violation fixtures and produces findings', async () => {
