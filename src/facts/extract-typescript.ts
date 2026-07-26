@@ -6,10 +6,12 @@ import type {
   FunctionFact,
   FunctionKind,
   ParamFact,
+  RefFact,
 } from './schema.js';
 
 const FIELD_KIND = 'public_field_definition';
 const METHOD_KIND = 'method_definition';
+const MEMBER_KIND = 'member_expression';
 
 const PRIMITIVE_TYPES = new Set(['string', 'number', 'boolean', 'bigint', 'symbol']);
 
@@ -90,11 +92,64 @@ interface Tables {
   params: ParamFact[];
   classes: ClassFact[];
   fields: FieldFact[];
+  refs: RefFact[];
 }
 
 interface Owner {
   id: string;
   name: string;
+}
+
+/** What the walk knows about where it currently is in the tree. */
+interface Scope {
+  owner: Owner | null;
+  /** Binding name to lend to an anonymous function held by a declarator. */
+  hint: string | null;
+  functionId: string | null;
+}
+
+interface State {
+  tables: Tables;
+  /** Chain members already folded into a ref, keyed by source range. */
+  consumed: Set<string>;
+}
+
+function rangeKey(node: AstNode): string {
+  const { start, end } = node.range();
+  return `${start.line}:${start.column}:${end.line}:${end.column}`;
+}
+
+/**
+ * Folds an access chain into a single ref. Walking down through `object` stops
+ * at the first node that is not a member access, so `repo.query().name` yields
+ * depth 1 rather than 2 — the call returns a new subject, and treating that as
+ * one deep chain is what makes fluent code look like a Demeter violation.
+ */
+function toRefFact(node: AstNode, functionId: string | null, consumed: Set<string>): RefFact | null {
+  let current = node;
+  let prop = '';
+  let depth = 0;
+
+  while (kindOf(current) === MEMBER_KIND) {
+    consumed.add(rangeKey(current));
+    prop = current.field('property')?.text() ?? prop;
+    depth += 1;
+
+    const object = current.field('object');
+    if (!object) break;
+    current = object;
+  }
+
+  const rootKind = kindOf(current);
+  if (rootKind !== 'identifier' && rootKind !== 'this') return null;
+
+  return {
+    functionId,
+    root: current.text(),
+    prop,
+    depth,
+    line: node.range().start.line + 1,
+  };
 }
 
 function toClassFact(node: AstNode, index: number): ClassFact {
@@ -109,49 +164,59 @@ function toClassFact(node: AstNode, index: number): ClassFact {
   };
 }
 
-function walk(node: AstNode, owner: Owner | null, hint: string | null, tables: Tables): void {
+function walk(node: AstNode, scope: Scope, state: State): void {
+  const { tables } = state;
   const nodeKind = kindOf(node);
+  const next: Scope = { ...scope, hint: null };
+
   const kind = FUNCTION_KINDS.get(nodeKind);
   if (kind) {
     const id = `f${tables.functions.length}`;
     const parameters = parameterNodes(node);
     tables.params.push(...parameters.map((param, position) => toParamFact(param, id, position)));
     tables.functions.push(
-      toFunctionFact(node, kind, owner?.name ?? null, hint, tables.functions.length, parameters.length),
+      toFunctionFact(node, kind, scope.owner?.name ?? null, scope.hint, tables.functions.length, parameters.length),
     );
+    next.functionId = id;
   }
 
-  let nextOwner = owner;
   if (nodeKind === 'class_declaration') {
     const classFact = toClassFact(node, tables.classes.length);
     tables.classes.push(classFact);
-    nextOwner = { id: classFact.id, name: classFact.name };
+    next.owner = { id: classFact.id, name: classFact.name };
   }
 
-  if (nodeKind === FIELD_KIND && owner) {
+  if (nodeKind === FIELD_KIND && scope.owner) {
     tables.fields.push({
-      classId: owner.id,
+      classId: scope.owner.id,
       name: node.field('name')?.text() ?? '(anonymous)',
       typeText: typeTextOf(node),
       line: node.range().start.line + 1,
     });
   }
 
-  // A declarator passes its binding name down so the arrow function it holds
-  // is named after it rather than reported as anonymous.
-  const nextHint = nodeKind === 'variable_declarator' ? (node.field('name')?.text() ?? null) : null;
+  if (nodeKind === MEMBER_KIND && !state.consumed.has(rangeKey(node))) {
+    const ref = toRefFact(node, scope.functionId, state.consumed);
+    if (ref) tables.refs.push(ref);
+  }
+
+  // A declarator lends its binding name to the anonymous function it holds, so
+  // the arrow is named after the const rather than reported as anonymous.
+  if (nodeKind === 'variable_declarator') {
+    next.hint = node.field('name')?.text() ?? null;
+  }
 
   for (const child of node.children()) {
-    walk(child, nextOwner, nextHint, tables);
+    walk(child, next, state);
   }
 }
 
 export async function extractTypescriptFacts(filePath: string, cwd: string): Promise<FactStore> {
   const root = await getFileRoot(filePath, cwd);
-  const tables: Tables = { functions: [], params: [], classes: [], fields: [] };
+  const tables: Tables = { functions: [], params: [], classes: [], fields: [], refs: [] };
 
   if (root) {
-    walk(root, null, null, tables);
+    walk(root, { owner: null, hint: null, functionId: null }, { tables, consumed: new Set() });
   }
 
   return { file: filePath, ...tables };

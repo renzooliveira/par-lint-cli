@@ -164,3 +164,52 @@ describe('facts/extract-typescript classes and fields', () => {
     expect(store.fields).toEqual([]);
   });
 });
+
+describe('facts/extract-typescript refs', () => {
+  afterEach(async () => {
+    clearAstCache();
+    await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+  });
+
+  it('records the implicit receiver as this, so own access is countable', async () => {
+    const store = await extract(`class Cart {\n  total(): number {\n    return this.items;\n  }\n}\n`);
+
+    expect(store.refs).toMatchObject([{ root: 'this', prop: 'items', depth: 1, line: 3 }]);
+  });
+
+  it('measures how deep an access chain reaches', async () => {
+    const store = await extract(`function show(order: Order) {\n  return order.customer.name;\n}\n`);
+
+    expect(store.refs).toMatchObject([{ root: 'order', prop: 'customer', depth: 2 }]);
+  });
+
+  // A fluent chain is not a Demeter violation: each call returns a new subject,
+  // so depth must not accumulate across it.
+  it('does not accumulate depth across a call in the chain', async () => {
+    const store = await extract(`function find(repo: Repo) {\n  return repo.query().name;\n}\n`);
+
+    expect(store.refs.every((ref) => ref.depth === 1)).toBe(true);
+    expect(store.refs).toMatchObject([{ root: 'repo', prop: 'query', depth: 1 }]);
+  });
+
+  it('attributes each ref to the function that contains it', async () => {
+    const store = await extract(
+      `function outer(a: A) {\n  return a.x;\n}\nfunction other(b: B) {\n  return b.y;\n}\n`,
+    );
+
+    const byFunction = store.functions.map((fn) => ({
+      name: fn.name,
+      roots: store.refs.filter((ref) => ref.functionId === fn.id).map((ref) => ref.root),
+    }));
+    expect(byFunction).toEqual([
+      { name: 'outer', roots: ['a'] },
+      { name: 'other', roots: ['b'] },
+    ]);
+  });
+
+  it('still records an access nested inside a call argument', async () => {
+    const store = await extract(`function send(p: P) {\n  return emit(p.id);\n}\n`);
+
+    expect(store.refs).toMatchObject([{ root: 'p', prop: 'id', depth: 1 }]);
+  });
+});

@@ -46,10 +46,27 @@ export interface FieldFact {
   line: number;
 }
 
+export interface RefFact {
+  /** Enclosing function, or null when the access sits at file scope. */
+  functionId: string | null;
+  /**
+   * Root of the access chain. The implicit receiver is normalized to `this`
+   * whatever the source language calls it, so own access stays countable
+   * against foreign access.
+   */
+  root: string;
+  /** First property reached from the root. */
+  prop: string;
+  /** Property hops from the root. A call resets it: a new call yields a new subject. */
+  depth: number;
+  line: number;
+}
+
 export interface FactStore {
   file: string;
   functions: FunctionFact[];
   params: ParamFact[];
   classes: ClassFact[];
   fields: FieldFact[];
+  refs: RefFact[];
 }
