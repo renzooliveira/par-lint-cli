@@ -203,11 +203,14 @@ export async function formatClaudeContext(report: Report, options?: ClaudeContex
   let fIdx = 0;
   let gIdx = 0;
   for (const group of groupMap.values()) {
+    // Every group is seeded with one issue above, so the head always exists.
+    const first = group[0];
+    if (!first) continue;
+
     if (group.length === 1) {
-      group[0].id = `F${++fIdx}`;
-      issues.push(group[0]);
+      first.id = `F${++fIdx}`;
+      issues.push(first);
     } else {
-      const first = group[0];
       const file = first.loc.split(':').slice(0, -1).join(':');
       issues.push({
         id: `G${++gIdx}`,
