@@ -1,5 +1,11 @@
 export type Severity = 'info' | 'warning' | 'error' | 'review-suggested';
 export type ConfidenceBand = 'confident_negative' | 'uncertain' | 'confident_positive';
+/**
+ * How a rule reached its conclusion. Confidence is derived from this class and
+ * never written by hand, so a regex heuristic cannot be stamped with the same
+ * certainty as an exact count. See .par/adr/0001-facts-before-rules.md.
+ */
+export type EvidenceClass = 'arithmetic' | 'structural' | 'heuristic' | 'candidate';
 export type FixComplexity = 'S' | 'M' | 'L' | 'XL';
 export type FindingStatus = 'new' | 'persistent' | 'resolved' | 'stale';
 export type SuppressionScope = 'line' | 'file' | 'rule_in_file';

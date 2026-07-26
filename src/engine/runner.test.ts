@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { createHash } from 'node:crypto';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -266,5 +267,16 @@ describe('RuleRunner.runAll cross-file rules', () => {
     for (const report of [report1, report2]) {
       expect(report.findings.map((f) => f.rule_id).sort()).toEqual(['test/cacheable', 'test/cross-file']);
     }
+  });
+});
+
+describe('getRulesVersion', () => {
+  it('keys the cache on the findings schema, not only on the rule set', () => {
+    const runner = new RuleRunner();
+    runner.register(makeRule('test/only-rule'));
+
+    const rulesOnly = createHash('sha256').update('test/only-rule@1.0.0').digest('hex').slice(0, 12);
+
+    expect(runner.getRulesVersion()).not.toBe(rulesOnly);
   });
 });

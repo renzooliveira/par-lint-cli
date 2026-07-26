@@ -95,7 +95,7 @@ describe('formatClaudeContext', () => {
         approach: 'Replace inner subscribe with switchMap',
         example: 'outer$.pipe(switchMap(x => inner$(x)))',
       },
-      confidence: 1.0,
+      confidence: 0.6,
     });
 
     expect(output.issues[1]).toMatchObject({
@@ -110,7 +110,7 @@ describe('formatClaudeContext', () => {
         approach: '',
         example: '',
       },
-      confidence: 1.0,
+      confidence: 0.6,
     });
   });
 

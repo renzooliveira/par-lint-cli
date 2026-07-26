@@ -5,6 +5,7 @@ import type { Report, ReportDiff, ReportPerformance, ReportSummary } from '../ty
 import type { FileCache } from './cache.js';
 import { randomUUID, createHash } from 'node:crypto';
 import { clearAstCache } from '../adapters/ast-grep.js';
+import { FINDINGS_SCHEMA_VERSION } from './finding.js';
 
 export interface RuleDefinition {
   id: string;
@@ -39,7 +40,7 @@ export class RuleRunner {
 
   getRulesVersion(): string {
     const ids = this.rules.map((r) => `${r.id}@${r.version}`).sort().join(',');
-    return createHash('sha256').update(ids).digest('hex').slice(0, 12);
+    return createHash('sha256').update(`${FINDINGS_SCHEMA_VERSION}::${ids}`).digest('hex').slice(0, 12);
   }
 
   getApplicableRules(file: CategorizedFile, config: ParLintConfig): RuleDefinition[] {
