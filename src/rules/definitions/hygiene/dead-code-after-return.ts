@@ -5,7 +5,9 @@ import { createFinding } from '../../../engine/finding.js';
 const TERMINATOR_RE = /^\s*(return\b|throw\b|break\s*;|continue\s*;)/;
 const BRACE_CLOSE_RE = /^\s*\}/;
 const CASE_LABEL_RE = /^\s*(case\s+|default\s*:)/;
-const CONTINUATION_RE = /^\s*[.)`,]|^\s*\.\w/;
+// A line opening with an operator continues the expression above it, so it is
+// the same statement as the return — not code the return made unreachable.
+const CONTINUATION_RE = /^\s*[.)`,&|]|^\s*\.\w/;
 
 export const deadCodeAfterReturnRule: RuleDefinition = {
   id: 'hygiene/dead-code-after-return',
