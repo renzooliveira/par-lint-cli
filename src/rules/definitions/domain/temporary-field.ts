@@ -53,6 +53,10 @@ export const temporaryFieldRule: FactRule = {
     const findings = store.fields.flatMap((field) => {
       if (LIFECYCLE_FIELDS.has(field.name)) return [];
       if (field.initCall && INJECTOR_CALLS.has(field.initCall)) return [];
+      // A decorated field is read or filled from outside the class — a template
+      // binding, an input, a host binding. No local variable can stand in for
+      // that, however few methods of the class touch it.
+      if (field.decorators.length > 0) return [];
 
       const users = new Map<string, FunctionFact>();
       let usedOutsideMembers = false;

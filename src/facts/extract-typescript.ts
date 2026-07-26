@@ -85,6 +85,28 @@ function initCallOf(node: AstNode): string | null {
   return namedChildren(init)[0]?.text() ?? null;
 }
 
+/**
+ * Names of the decorators on a declaration. A decorator applied with arguments
+ * wraps its name in a call, so the name sits where a call's callee sits.
+ */
+function decoratorsOf(node: AstNode): string[] {
+  const names: string[] = [];
+
+  for (const child of node.children()) {
+    if (kindOf(child) !== 'decorator') continue;
+
+    const applied = namedChildren(child)[0];
+    if (!applied) continue;
+
+    const name = kindOf(applied) === 'call_expression'
+      ? namedChildren(applied)[0]?.text()
+      : applied.text();
+    if (name) names.push(name);
+  }
+
+  return names;
+}
+
 function parameterNodes(node: AstNode): AstNode[] {
   const formal = node.field('parameters');
   if (formal) {
@@ -328,6 +350,7 @@ function walk(node: AstNode, scope: Scope, state: State): void {
       name: node.field('name')?.text() ?? '(anonymous)',
       typeText: typeTextOf(node),
       initCall: initCallOf(node),
+      decorators: decoratorsOf(node),
       line: node.range().start.line + 1,
     });
   }

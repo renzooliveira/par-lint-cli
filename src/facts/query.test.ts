@@ -13,7 +13,7 @@ const STORE: FactStore = {
     { functionId: 'f0', name: 'order', typeText: 'Order', isPrimitive: false, position: 0 },
   ],
   classes: [{ id: 'c0', name: 'Cart', line: 1, methodCount: 2, fieldCount: 1 }],
-  fields: [{ classId: 'c0', name: 'items', typeText: 'Item[]', initCall: null, line: 2 }],
+  fields: [{ classId: 'c0', name: 'items', typeText: 'Item[]', initCall: null, decorators: [], line: 2 }],
   refs: [
     { functionId: 'f0', root: 'this', prop: 'items', terminal: 'items', depth: 1, line: 5 },
     { functionId: 'f0', root: 'order', prop: 'lines', terminal: 'lines', depth: 1, line: 6 },

@@ -60,6 +60,13 @@ export interface FieldFact {
    * the type does, so any language fills the same field.
    */
   initCall: string | null;
+  /**
+   * Names of the decorators applied to the field, without their arguments, and
+   * empty when there are none. A decorator is how something outside the class
+   * reads or fills the field, so it is what tells a rule the field is not the
+   * class's alone.
+   */
+  decorators: string[];
   line: number;
 }
 

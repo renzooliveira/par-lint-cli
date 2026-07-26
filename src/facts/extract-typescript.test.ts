@@ -276,6 +276,25 @@ describe('facts/extract-typescript classes and fields', () => {
     ]);
   });
 
+  // A decorator is how something outside the class reads or fills the field, so
+  // it is the part that tells a rule the field is not the class's alone.
+  it('records the decorators a field declares', async () => {
+    const store = await extract([
+      'class Widget {',
+      '  @HostBinding("class.active") isActive = false;',
+      '  @Input() label?: string;',
+      '  plain = 0;',
+      '}',
+      '',
+    ].join('\n'));
+
+    expect(store.fields).toMatchObject([
+      { name: 'isActive', decorators: ['HostBinding'] },
+      { name: 'label', decorators: ['Input'] },
+      { name: 'plain', decorators: [] },
+    ]);
+  });
+
   it('reports a class with no fields as empty rather than absent', async () => {
     const store = await extract(`class Gateway {\n  send(): void {}\n}\n`);
 

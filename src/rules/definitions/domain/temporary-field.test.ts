@@ -120,6 +120,23 @@ describe('domain/temporary-field', () => {
     expect(findings).toEqual([]);
   });
 
+  // The decorator is a contract with something outside the class — the host
+  // binding here is read by the framework, and no local variable can hold that.
+  it('ignores a field a decorator exposes outside the class', async () => {
+    const { findings } = await evaluateSource([
+      'class OldHostComponent {',
+      '  @HostBinding("class.active") isActive = false;',
+      '',
+      '  onClick() {',
+      '    this.isActive = !this.isActive;',
+      '  }',
+      '}',
+      '',
+    ].join('\n'));
+
+    expect(findings).toEqual([]);
+  });
+
   // A field read while another field is being built takes part in constructing
   // the class, and a local variable could not — so this is not the single-method
   // shape the rule is after, whatever the closure holding it is called.
