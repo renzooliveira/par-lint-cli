@@ -110,6 +110,15 @@ O efeito é composto: nenhum desses gates falha de forma visível, então uma re
 estilo ou de comportamento entra sem ser vista. É o inverso do D6 — lá o produto quebrava alto na
 instalação; aqui ele passa em silêncio.
 
+**Resolvido pelo item 0.4 (2026-07-26).** Os 70 erros eram três causas, não setenta problemas: 50
+`TS6133` de `config` não usado — parâmetro posicional obrigatório de `RuleDefinition.run`, corrigido
+com o prefixo `_` que `noUnusedParameters` isenta por design; 13 `TS2345` de três testes que passavam
+`{}` onde 145 dos 148 irmãos já usavam `parLintConfigSchema.parse(...)`; e 7 erros de
+`noUncheckedIndexedAccess` num único laço de `claude-context.ts`. O script `lint` foi **removido** em
+vez de ganhar `eslint`: o repo nunca teve `eslint.config.js`, nada o referenciava, e o projeto já roda
+`tsc --noEmit` estrito mais o self-scan do próprio par-lint — instalar eslint seria manter uma segunda
+base de regras num projeto cujo produto é um linter.
+
 ---
 
 ## Eixo 0 — Integridade (bloqueante, precede todo o resto)
@@ -121,12 +130,15 @@ Correções pequenas cuja ausência compromete tudo que vier depois.
 | 0.1 | Mover `@ast-grep/napi` para `dependencies`; declarar `files` no `package.json` | D6 | S |
 | 0.2 | Derivar `confidence`/`confidence_band` do tier de evidência da regra (ver Eixo 4.2) | D1 | M |
 | 0.3 | Suíte de smoke de instalação limpa (`npm pack` → instalar em dir temporário → rodar `review`) | D6 | S |
-| 0.4 | Fechar os gates: zerar o typecheck, instalar `eslint`, rodar testes no CI, corrigir o script `par-lint` | D7 | M |
+| 0.4 | ~~Fechar os gates: zerar o typecheck, rodar testes no CI, corrigir o script `par-lint`, remover o script `lint` morto~~ **entregue** | D7 | M |
 
 **DoD do Eixo 0:** instalação limpa roda `review` sem erro; nenhum achado sai com `confidence`
-constante; `typecheck` e `lint` fecham em zero e o CI roda a suíte; 688 testes seguem verdes.
+constante; `typecheck` e o self-scan do par-lint fecham em zero e o CI roda a suíte; 688 testes
+seguem verdes.
 
-**Status:** 0.1, 0.2 e 0.3 entregues em `974709c` e `97aa958` (2026-07-26). 0.4 pendente.
+**Status: Eixo 0 COMPLETO** (2026-07-26). 0.1–0.3 em `974709c` e `97aa958`; 0.4 fechando os gates —
+`typecheck` em 0 (era 70), CI rodando `npm run typecheck`, `npm run build` e `npm test` — nessa
+ordem, porque os testes E2E invocam o `dist/` — antes do self-scan.
 
 ---
 
