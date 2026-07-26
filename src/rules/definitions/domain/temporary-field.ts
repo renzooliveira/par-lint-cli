@@ -6,9 +6,10 @@ import { createFinding } from '../../../engine/finding.js';
 /**
  * Fields whose lifetime is the component's, not a method's. They are written in
  * one place and torn down in another, so the single-use shape this rule looks
- * for describes them without them being the mistake it describes.
+ * for describes them without them being the mistake it describes. Which names
+ * those are belongs to the project, so `skip_fields` replaces this list.
  */
-const LIFECYCLE_FIELDS = new Set(['subscription', 'destroy$', 'unsubscribe', 'destroyRef']);
+const DEFAULT_SKIP_FIELDS = ['subscription', 'destroy$', 'unsubscribe', 'destroyRef'];
 
 /**
  * Calls that hand a dependency to the class instead of building a value in it. A
@@ -47,11 +48,14 @@ export const temporaryFieldRule: FactRule = {
   // sees without being able to decide about it.
   abstains_on: [],
 
-  evaluate({ store, query, file }) {
+  evaluate({ store, query, file, config }) {
     if (file.tags.includes('is_test')) return { findings: [], abstentions: [] };
 
+    const configured = config.rules['domain/temporary-field']?.skip_fields;
+    const skipFields = new Set(Array.isArray(configured) ? configured : DEFAULT_SKIP_FIELDS);
+
     const findings = store.fields.flatMap((field) => {
-      if (LIFECYCLE_FIELDS.has(field.name)) return [];
+      if (skipFields.has(field.name)) return [];
       if (field.initCall && INJECTOR_CALLS.has(field.initCall)) return [];
       // A decorated field is read or filled from outside the class — a template
       // binding, an input, a host binding. No local variable can stand in for

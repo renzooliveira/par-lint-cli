@@ -12,7 +12,7 @@ import type { FactRuleResult } from '../../../facts/rule.js';
 const config = parLintConfigSchema.parse({ project: { name: 'test' } });
 const dirs: string[] = [];
 
-async function evaluateSource(source: string): Promise<FactRuleResult> {
+async function evaluateSource(source: string, ruleConfig = config): Promise<FactRuleResult> {
   const dir = await mkdtemp(path.join(tmpdir(), 'temporary-field-'));
   await writeFile(path.join(dir, 'order.service.ts'), source, 'utf-8');
   dirs.push(dir);
@@ -22,7 +22,7 @@ async function evaluateSource(source: string): Promise<FactRuleResult> {
     store,
     query: createFactQuery(store),
     file: categorizeFile('order.service.ts'),
-    config,
+    config: ruleConfig,
   });
 }
 
@@ -118,6 +118,33 @@ describe('domain/temporary-field', () => {
     ].join('\n'));
 
     expect(findings).toEqual([]);
+  });
+
+  // Which names carry a lifetime of their own is the project's call, not the
+  // rule's, so configuring the list replaces it instead of adding to it.
+  it('takes the fields to skip from configuration when the project names them', async () => {
+    const source = [
+      'class MyComponent {',
+      '  subscription: Subscription;',
+      '  cache: Map<string, number>;',
+      '',
+      '  ngOnInit() {',
+      '    this.subscription = this.svc.get().subscribe();',
+      '    this.cache = new Map();',
+      '  }',
+      '}',
+      '',
+    ].join('\n');
+    const configured = parLintConfigSchema.parse({
+      project: { name: 'test' },
+      rules: { 'domain/temporary-field': { skip_fields: ['cache'] } },
+    });
+
+    const { findings } = await evaluateSource(source, configured);
+
+    expect(findings.map((finding) => finding.message)).toEqual([
+      expect.stringContaining('subscription'),
+    ]);
   });
 
   // The decorator is a contract with something outside the class — the host
