@@ -222,11 +222,41 @@ describe('domain/temporary-field', () => {
       'class CounterComponent {',
       '  count = signal(0);',
       '  double = computed(() => this.count() * 2);',
+      '',
+      '  increment() {',
+      '    this.count.set(this.count() + 1);',
+      '  }',
       '}',
       '',
     ].join('\n'));
 
     expect(findings).toEqual([]);
+  });
+
+  // Reading the refs by name alone made an unrelated class speak for this one:
+  // its own field initializer looks exactly like construction of the class being
+  // judged, and silenced a field that class never shares.
+  it('keeps a field another class declares under the same name away from it', async () => {
+    const { findings } = await evaluateSource([
+      'class FirstProcessor {',
+      '  tempResult: string;',
+      '',
+      '  process() {',
+      '    this.tempResult = "done";',
+      '    console.log(this.tempResult);',
+      '  }',
+      '}',
+      '',
+      'class SecondProcessor {',
+      '  tempResult = "other";',
+      '  readTemp = () => this.tempResult;',
+      '}',
+      '',
+    ].join('\n'));
+
+    expect(findings).toHaveLength(1);
+    expect(findings[0]!.message).toContain('tempResult');
+    expect(findings[0]!.message).toContain('process');
   });
 
   // Two closures inside one method are still that one method using the field —

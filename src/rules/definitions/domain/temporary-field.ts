@@ -77,6 +77,9 @@ export const temporaryFieldRule: FactRule = {
       let usedOutsideMembers = false;
       for (const ref of store.refs) {
         if (ref.root !== SELF_ROOT || ref.prop !== field.name) continue;
+        // An access written in another class reaches that class's own field of
+        // the same name, and says nothing about this one.
+        if (ref.classId !== field.classId) continue;
 
         const fn = owningFunction(query, ref.functionId);
         if (fn?.owner === field.classId) {
@@ -84,12 +87,10 @@ export const temporaryFieldRule: FactRule = {
           continue;
         }
 
-        // A frame that is no member of any class — an arrow held by another
-        // field, a function at file scope — means the field takes part in
-        // building the class, and a local variable could not do that. A frame
-        // owned by a different class is another field of the same name, and says
-        // nothing about this one.
-        if (!fn?.owner) usedOutsideMembers = true;
+        // Inside the class but in no member of it — an arrow held by another
+        // field, the body of the field list itself — means the field takes part
+        // in building the class, and a local variable could not do that.
+        usedOutsideMembers = true;
       }
 
       if (usedOutsideMembers || users.size !== 1) return [];
