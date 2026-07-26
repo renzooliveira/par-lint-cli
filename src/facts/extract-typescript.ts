@@ -1,5 +1,7 @@
 import { getFileRoot, type AstNode } from '../adapters/ast-grep.js';
-import type { FactStore, FunctionFact, FunctionKind } from './schema.js';
+import type { FactStore, FunctionFact, FunctionKind, ParamFact } from './schema.js';
+
+const PRIMITIVE_TYPES = new Set(['string', 'number', 'boolean', 'bigint', 'symbol']);
 
 const FUNCTION_KINDS = new Map<string, FunctionKind>([
   ['function_declaration', 'function'],
@@ -15,15 +17,29 @@ function kindOf(node: AstNode): string {
   return String(node.kind());
 }
 
-function countParameters(node: AstNode): number {
+function parameterNodes(node: AstNode): AstNode[] {
   const formal = node.field('parameters');
   if (formal) {
-    return formal.children().filter((child) => PARAMETER_KINDS.has(kindOf(child))).length;
+    return formal.children().filter((child) => PARAMETER_KINDS.has(kindOf(child)));
   }
 
   // Arrow functions written without parentheses expose the single parameter
   // directly instead of a formal_parameters node.
-  return node.field('parameter') ? 1 : 0;
+  const single = node.field('parameter');
+  return single ? [single] : [];
+}
+
+function toParamFact(node: AstNode, functionId: string, position: number): ParamFact {
+  const typeText = node.field('type')?.text().replace(/^:\s*/, '') ?? null;
+
+  return {
+    functionId,
+    // A parenthesis-free arrow parameter is the bare identifier, with no pattern field.
+    name: node.field('pattern')?.text() ?? node.text(),
+    typeText,
+    isPrimitive: typeText !== null && PRIMITIVE_TYPES.has(typeText),
+    position,
+  };
 }
 
 function nameOf(node: AstNode, hint: string | null): string {
@@ -36,6 +52,7 @@ function toFunctionFact(
   owner: string | null,
   hint: string | null,
   index: number,
+  paramCount: number,
 ): FunctionFact {
   const range = node.range();
   const line = range.start.line + 1;
@@ -48,16 +65,26 @@ function toFunctionFact(
     kind,
     line,
     endLine,
-    paramCount: countParameters(node),
+    paramCount,
     lineCount: endLine - line + 1,
   };
 }
 
-function walk(node: AstNode, owner: string | null, hint: string | null, functions: FunctionFact[]): void {
+interface Tables {
+  functions: FunctionFact[];
+  params: ParamFact[];
+}
+
+function walk(node: AstNode, owner: string | null, hint: string | null, tables: Tables): void {
   const nodeKind = kindOf(node);
   const kind = FUNCTION_KINDS.get(nodeKind);
   if (kind) {
-    functions.push(toFunctionFact(node, kind, owner, hint, functions.length));
+    const id = `f${tables.functions.length}`;
+    const parameters = parameterNodes(node);
+    tables.params.push(...parameters.map((param, position) => toParamFact(param, id, position)));
+    tables.functions.push(
+      toFunctionFact(node, kind, owner, hint, tables.functions.length, parameters.length),
+    );
   }
 
   const nextOwner = nodeKind === 'class_declaration' ? (node.field('name')?.text() ?? owner) : owner;
@@ -66,17 +93,17 @@ function walk(node: AstNode, owner: string | null, hint: string | null, function
   const nextHint = nodeKind === 'variable_declarator' ? (node.field('name')?.text() ?? null) : null;
 
   for (const child of node.children()) {
-    walk(child, nextOwner, nextHint, functions);
+    walk(child, nextOwner, nextHint, tables);
   }
 }
 
 export async function extractTypescriptFacts(filePath: string, cwd: string): Promise<FactStore> {
   const root = await getFileRoot(filePath, cwd);
-  const functions: FunctionFact[] = [];
+  const tables: Tables = { functions: [], params: [] };
 
   if (root) {
-    walk(root, null, null, functions);
+    walk(root, null, null, tables);
   }
 
-  return { file: filePath, functions };
+  return { file: filePath, ...tables };
 }

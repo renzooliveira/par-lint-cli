@@ -22,7 +22,17 @@ export interface FunctionFact {
   lineCount: number;
 }
 
+export interface ParamFact {
+  functionId: string;
+  name: string;
+  /** Type exactly as written, kept opaque so any language fills the same field. */
+  typeText: string | null;
+  isPrimitive: boolean;
+  position: number;
+}
+
 export interface FactStore {
   file: string;
   functions: FunctionFact[];
+  params: ParamFact[];
 }

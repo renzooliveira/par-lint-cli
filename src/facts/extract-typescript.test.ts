@@ -77,3 +77,45 @@ describe('facts/extract-typescript functions', () => {
     expect(store.functions).toEqual([]);
   });
 });
+
+describe('facts/extract-typescript params', () => {
+  afterEach(async () => {
+    clearAstCache();
+    await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+  });
+
+  it('records name, opaque type text and position for each parameter', async () => {
+    const store = await extract(`function send(to: string, payload: Envelope): void {}\n`);
+
+    expect(store.params).toEqual([
+      { functionId: 'f0', name: 'to', typeText: 'string', isPrimitive: true, position: 0 },
+      { functionId: 'f0', name: 'payload', typeText: 'Envelope', isPrimitive: false, position: 1 },
+    ]);
+  });
+
+  it('keeps optional and defaulted parameters, with no type text when none is written', async () => {
+    const store = await extract(`function draw(shape?: Shape, times = 3) {}\n`);
+
+    expect(store.params).toMatchObject([
+      { name: 'shape', typeText: 'Shape', isPrimitive: false, position: 0 },
+      { name: 'times', typeText: null, isPrimitive: false, position: 1 },
+    ]);
+  });
+
+  it('links parameters to the function that declares them', async () => {
+    const store = await extract(`function first(a: string) {}\nfunction second(b: number) {}\n`);
+
+    const [firstFn, secondFn] = store.functions;
+    expect(store.params.filter((p) => p.functionId === firstFn?.id).map((p) => p.name)).toEqual(['a']);
+    expect(store.params.filter((p) => p.functionId === secondFn?.id).map((p) => p.name)).toEqual(['b']);
+  });
+
+  it('reads a multi-line signature as fully as a single-line one', async () => {
+    const store = await extract(
+      `function build(\n  a: string,\n  b: Config,\n): void {}\n`,
+    );
+
+    expect(store.params.map((p) => p.name)).toEqual(['a', 'b']);
+    expect(store.params.map((p) => p.typeText)).toEqual(['string', 'Config']);
+  });
+});
