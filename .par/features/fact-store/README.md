@@ -189,6 +189,30 @@ e conscientemente não corrigidos, porque nenhuma regra da fase 2 depende deles:
 **DoD:** duas regras piloto (`primitive-obsession`, `law-of-demeter`) migradas e verdes; achados
 saem com confiança variável; abstenções aparecem no output.
 
+**Entregue em 2026-07-26.** `src/facts/rule.ts` (`FactRule`, `Abstention`, `FactRuleContext`),
+execução no `RuleRunner`, bloco de abstenções no `claude-context` e as duas regras piloto sobre
+fatos. 743 testes verdes.
+
+Decisões que o código obrigou a fechar:
+
+- **`evaluate(ctx)` recebe store e query juntos**, não `evaluate(q, opts)` como o rascunho acima.
+  A `FactQuery` resolve **por id** e não enumera nada; uma regra precisa varrer todas as funções
+  (`primitive-obsession`) ou todos os refs (`law-of-demeter`). Inflar a query com métodos de
+  enumeração só duplicaria as tabelas que o store já expõe.
+- **Fact rules rodam fora do cache de arquivo.** O `FileCache` guarda apenas `Finding[]`, então uma
+  regra pulada num cache hit perderia suas abstenções e o output passaria a depender de o cache
+  estar quente — variação que não é propriedade do código lido.
+- **`law-of-demeter` declara `abstains_on: []`.** Com a profundidade contada e a cadeia dobrada no
+  extrator, não sobra caso em que ela não possa decidir. A abstenção honesta que lhe falta depende
+  da dívida do item 2 acima: enquanto um acesso sem sujeito nomeável for descartado em vez de virar
+  ref sem raiz, a regra não recebe o sinal de que existe algo que ela não pôde julgar.
+
+**Efeito medido da migração** (`src/`, sem cache): `law-of-demeter` 6 → 5 achados,
+`primitive-obsession` 3 → 2, `confidence` 0,6 → 0,9 nas duas. Os três achados que sumiram eram
+falsos positivos da regex — uma string de versão lida como cadeia, um parâmetro tipado com objeto
+cujas palavras primitivas foram contadas, e uma assinatura com um único primitivo real. Um achado
+novo apareceu: `checkLayerViolation`, de assinatura multilinha, que a leitura por linha nunca viu.
+
 ### Fase 3 — Migração de `domain/` (4.3 + 4.4)
 
 - As 12 regras na ordem da tabela acima

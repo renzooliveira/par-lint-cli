@@ -197,7 +197,7 @@ store**, sobre o qual as regras são consultas puras.
 | # | Item | Resolve | Esforço |
 |---|---|---|---|
 | 4.1 | ~~Fact store sobre `@ast-grep/napi`, reaproveitando `rootCache` — tabelas `functions`, `refs`, `params`, `classes`~~ **entregue** | D2 | L |
-| 4.2 | Contrato `evaluate(q: FactQuery, opts) → { findings, abstentions }` + tiers de evidência | D1, D5 | M |
+| 4.2 | ~~Contrato `evaluate(ctx) → { findings, abstentions }` + tiers de evidência~~ **entregue** | D1, D5 | M |
 | 4.3 | Migrar as 12 regras `domain/` para o novo contrato, com os testes atuais como rede | D3 | L |
 | 4.4 | Mover exceções de calibração (`SKIP_OBJECTS`, `SKIP_FILE_RE`) para configuração | D4 | M |
 | 4.5 | DSL declarativa sobre fatos (`select`/`where`/`group_by`/`having`) — sucessora do modo `regex` do YAML | — | L |
@@ -219,6 +219,20 @@ risco declarado na spec é o crescimento desse custo conforme o schema se amplia
 números que as fases seguintes serão julgadas. A leitura foi refeita depois do review externo, que
 corrigiu a dobra de cadeia: o salto sobre os 5.505 iniciais mistura acessos recuperados com os fatos
 do próprio código acrescentado pelos consertos, e não é atribuível a uma causa só.
+
+**Item 4.2 entregue (2026-07-26).** `src/facts/rule.ts` traz `FactRule` e `Abstention`; o
+`RuleRunner` executa as fact rules **fora do cache de arquivo** — ele guarda só findings, e uma
+abstenção perdida num cache hit faria o output depender de o cache estar quente. As abstenções
+chegam ao `Report` e ao `claude-context` num bloco próprio, contado à parte dos achados.
+
+Duas regras migradas, e a comparação antes/depois mostra o que a regex custava:
+`law-of-demeter` caiu de 6 para 5 achados (sai o `"2.1.0.json"` de `sarif.ts:74`, uma string de
+versão lida como cadeia) e `primitive-obsession` de 3 para 2 — mas **os dois que saíram eram falsos
+positivos** (um parâmetro tipado com objeto em `init.ts:86`, cujas palavras primitivas foram
+contadas; e `dfs()` em `dependency-cruiser.ts`, com 1 primitivo real e não 4), enquanto um achado
+novo e real apareceu em `checkLayerViolation` (`dependency-cruiser.ts:126`), de assinatura
+multilinha — o D3 que a regex nunca alcançou. `confidence` subiu de 0,6 para 0,9 nas duas, derivada
+da `evidence_class` declarada.
 
 ---
 
