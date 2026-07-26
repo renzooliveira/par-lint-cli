@@ -120,6 +120,23 @@ describe('domain/temporary-field', () => {
     expect(findings).toEqual([]);
   });
 
+  // The injector is still the injector when it is reached through the namespace
+  // that exports it, and the call the field records carries that qualifier.
+  it('ignores a field a namespaced injector call handed to the class', async () => {
+    const { findings } = await evaluateSource([
+      'class OrderService {',
+      '  private repo = core.inject(OrderRepository);',
+      '',
+      '  load(id: string) {',
+      '    return this.repo.find(id);',
+      '  }',
+      '}',
+      '',
+    ].join('\n'));
+
+    expect(findings).toEqual([]);
+  });
+
   // Which names carry a lifetime of their own is the project's call, not the
   // rule's, so configuring the list replaces it instead of adding to it.
   it('takes the fields to skip from configuration when the project names them', async () => {

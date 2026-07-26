@@ -14,7 +14,8 @@ const DEFAULT_SKIP_FIELDS = ['subscription', 'destroy$', 'unsubscribe', 'destroy
 /**
  * Calls that hand a dependency to the class instead of building a value in it. A
  * field the injector filled is not a local variable waiting to happen, however
- * few methods ask for it.
+ * few methods ask for it. The call a field records is the whole callee, so what
+ * is matched is its last segment — `core.inject` injects as much as `inject`.
  */
 const INJECTOR_CALLS = new Set(['inject']);
 
@@ -58,7 +59,7 @@ export const temporaryFieldRule: FactRule = {
 
     const findings = store.fields.flatMap((field) => {
       if (skipFields.has(field.name)) return [];
-      if (field.initCall && INJECTOR_CALLS.has(field.initCall)) return [];
+      if (field.initCall && INJECTOR_CALLS.has(field.initCall.split('.').at(-1)!)) return [];
       // A decorated field is read or filled from outside the class — a template
       // binding, an input, a host binding. No local variable can stand in for
       // that, however few methods of the class touch it.
