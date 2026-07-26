@@ -338,6 +338,25 @@ arquivo e linha por linha. Nenhum fixture tem classe dentro de função, accesso
 `inject` namespaceado ou duas classes com campo homônimo; o que as correções fecham são casos que a
 suíte agora cobre e o corpus não continha.
 
+**A rodada 8 devolveu REJECT com dois MAJOR, e os dois cobravam o preço do fato novo.** Ambos foram
+reproduzidos por sonda antes da correção:
+
+12. **A classe entregue como valor não abria classe** (`bafb6fc`). Só `class_declaration` criava
+    `ClassFact`, então `return class { … }` deixava os próprios campos fora das tabelas **e** dava à
+    classe externa o `classId` dos acessos internos — o campo da externa ganhava um segundo usuário
+    que não era dela e sumia junto. A sonda mediu 2 achados na forma declarada contra 0 na forma
+    expressa. O reconhecimento passou a ser por conjunto de kinds, e como a palavra-chave `class`
+    carrega o mesmo kind da expressão que ela abre, o que separa as duas é ter corpo.
+13. **`this` escrito fora de toda classe deixou de contar** (`fa63951`). O filtro novo descartava todo
+    ref cuja classe não fosse a do campo, e `null` não é a classe do campo: uma função com receptor
+    explícito (`function reset(this: Processor)`) alcança a instância legitimamente e passou a ser
+    ignorada, o que fez a regra recomendar variável local para um campo usado de fora. Onde o acesso
+    está escrito responde a qual classe ele pertence, não qual objeto o `this` é — então só o ref
+    escrito em **outra** classe é descartado, e o de fora volta ao bail conservador.
+
+O revisor confirmou nesta rodada, por mutação, que os oito mecanismos da rodada 7 têm teste que morre
+sem eles, e mediu o custo da extração em +1,12% sobre 40 arquivos — dentro do ruído.
+
 ### Fase 4 — DSL declarativa (4.5)
 
 - `select` / `where` / `group_by` / `having` sobre as tabelas
