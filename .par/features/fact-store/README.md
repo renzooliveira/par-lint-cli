@@ -230,9 +230,26 @@ CLI deixou um resultado fora do filtro:
 4. **`--rule` alcança abstenções** (`dc5fdcf`). O filtro só estreitava `report.findings`, e uma
    varredura pedida para uma regra ainda entregava a abstenção de outra.
 
+**A rodada 2 confirmou as cinco correções e devolveu dois MINOR, ambos nascidos do quarto commit.**
+O revisor mutou cada conserto (`self`, `terminal`, exclusão fluente, `method_signature`, `--rule`) e
+viu o teste correspondente falhar, então os testes prendem o comportamento em vez de passar por
+acaso. Os dois achados eram do CLI, não das regras:
+
+5. **O resumo voltou a contar o que a lista contém** (`274912c`). Filtrar `report.abstentions` sem
+   recalcular `summary.total_abstentions` deixava o relatório em contradição consigo mesmo — lista
+   vazia ao lado de resumo dizendo uma. As contagens passaram a ser montadas de uma vez a partir das
+   listas como ficaram, o que também encerrou a quinta mutação externa de `summary` que
+   `domain/external-mutation` acusou como erro no self-scan.
+6. **`--category` e `--severity` alcançam abstenções** (`f59f7ba`). Limitar o conserto a `--rule` foi
+   decisão de escopo declarada ao revisor, e ele rebateu com razão: se a abstenção é resultado do
+   scan, ela responde aos três filtros. Como ela não carrega categoria nem severidade próprias,
+   ambas são lidas de volta da regra que se absteve. **Consequência prática:** o comando padrão
+   (`--severity error`) deixa de exibir abstenções de regras `info` — inclusive a de
+   `primitive-obsession` em `src/engine/runner.ts`, que só aparece agora com `--severity info`.
+
 **Efeito das correções no self-scan: nenhum.** `law-of-demeter` segue com 5 achados e
 `primitive-obsession` com 2 em `src/`, porque aqui não há alias `self`, cadeia fluente nem interface
-de 4 primitivas. O valor está nos projetos que o par-lint analisa, onde `.pipe()` é rotina. 750
+de 4 primitivas. O valor está nos projetos que o par-lint analisa, onde `.pipe()` é rotina. 751
 testes verdes.
 
 ### Fase 3 — Migração de `domain/` (4.3 + 4.4)
