@@ -1,4 +1,5 @@
 import type { RuleDefinition } from '../engine/runner.js';
+import type { FactRule } from '../facts/rule.js';
 import { subscribeWithoutCleanupRule } from './definitions/state/subscribe-without-cleanup.js';
 import { externalSignalMutationRule } from './definitions/state/external-signal-mutation.js';
 import { twoWayBindingLargeFormRule } from './definitions/state/two-way-binding-large-form.js';
@@ -179,7 +180,6 @@ export const ALL_RULES: RuleDefinition[] = [
   missingMotionReduceRule,
   externalMutationRule,
   anemicEntityRule,
-  primitiveObsessionRule,
   missingPaginationRule,
   featureEnvyRule,
   inappropriateIntimacyRule,
@@ -297,4 +297,9 @@ export const ALL_RULES: RuleDefinition[] = [
   customWithoutJustificationRule,
   crossAggregateDirectCallRule,
   arrayAsCollectionAnemicRule,
+];
+
+/** Rules evaluated over the fact store, registered apart from the file-reading ones. */
+export const ALL_FACT_RULES: FactRule[] = [
+  primitiveObsessionRule,
 ];

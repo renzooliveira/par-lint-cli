@@ -6,7 +6,7 @@ import { loadConfig } from '../../config/loader.js';
 import { categorizeFiles } from '../../discovery/categorizer.js';
 import { RuleRunner } from '../../engine/runner.js';
 import { formatConsole } from '../formatters/console.js';
-import { ALL_RULES } from '../../rules/registry.js';
+import { ALL_RULES, ALL_FACT_RULES } from '../../rules/registry.js';
 import { loadCustomRules } from '../../engine/plugin-loader.js';
 import { loadBuiltinYamlRules } from '../../engine/yaml-loader.js';
 
@@ -53,6 +53,7 @@ export const watchCommand = new Command('watch')
 
     const runner = new RuleRunner();
     runner.registerMany(ALL_RULES);
+    runner.registerFactRules(ALL_FACT_RULES);
 
     const builtinYaml = await loadBuiltinYamlRules();
     runner.registerMany(builtinYaml);

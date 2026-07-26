@@ -15,7 +15,7 @@ import { formatConsole } from '../formatters/console.js';
 import { formatSarif } from '../formatters/sarif.js';
 import { formatMarkdown } from '../formatters/markdown.js';
 import { formatClaudeContext } from '../formatters/claude-context.js';
-import { ALL_RULES } from '../../rules/registry.js';
+import { ALL_RULES, ALL_FACT_RULES } from '../../rules/registry.js';
 import { loadCustomRules } from '../../engine/plugin-loader.js';
 import { loadYamlRules, loadBuiltinYamlRules } from '../../engine/yaml-loader.js';
 import { globby } from 'globby';
@@ -80,6 +80,7 @@ export const reviewCommand = new Command('review')
       spinner.text = 'Running rules...';
       const runner = new RuleRunner();
       runner.registerMany(ALL_RULES);
+      runner.registerFactRules(ALL_FACT_RULES);
 
       const builtinYaml = await loadBuiltinYamlRules();
       runner.registerMany(builtinYaml);
