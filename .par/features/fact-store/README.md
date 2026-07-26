@@ -213,6 +213,28 @@ falsos positivos da regex — uma string de versão lida como cadeia, um parâme
 cujas palavras primitivas foram contadas, e uma assinatura com um único primitivo real. Um achado
 novo apareceu: `checkLayerViolation`, de assinatura multilinha, que a leitura por linha nunca viu.
 
+**O que a rodada 1 de review devolveu** — REJECT com 3 achados, os três verificados por sonda antes
+de aceitos. A migração mudou comportamento em dois pontos onde prometia mudar só de substrato, e o
+CLI deixou um resultado fora do filtro:
+
+1. **`self` voltou a ser receptor** (`e181aa9`). A v1 o excluía ao lado de `this`; a regra sobre
+   fatos só excluía `this`, então uma closure que liga o receptor como `self` passou a denunciar o
+   próprio acesso.
+2. **Cadeia fluente voltou a ser exceção** (`b556833`). A v1 excluía cadeias terminadas em
+   `pipe/subscribe/then/catch/finally`. Um `ref` só nomeava o primeiro salto a partir da raiz, então
+   a regra não tinha como ver onde a cadeia terminava. `RefFact` ganhou `terminal`: o fato diz onde
+   a cadeia acaba, e a política de quais terminais perdoar fica na regra.
+3. **Assinatura de interface voltou ao store** (`df1343a`). O extrator só coletava declarações com
+   corpo, então `method_signature` sumia de `store.functions` e `primitive-obsession` deixava de ver
+   a superfície de contrato — que é justamente onde a obsessão por primitivos importa.
+4. **`--rule` alcança abstenções** (`dc5fdcf`). O filtro só estreitava `report.findings`, e uma
+   varredura pedida para uma regra ainda entregava a abstenção de outra.
+
+**Efeito das correções no self-scan: nenhum.** `law-of-demeter` segue com 5 achados e
+`primitive-obsession` com 2 em `src/`, porque aqui não há alias `self`, cadeia fluente nem interface
+de 4 primitivas. O valor está nos projetos que o par-lint analisa, onde `.pipe()` é rotina. 750
+testes verdes.
+
 ### Fase 3 — Migração de `domain/` (4.3 + 4.4)
 
 - As 12 regras na ordem da tabela acima
