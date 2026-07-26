@@ -10,7 +10,8 @@ export interface AstGrepMatch {
   endColumn: number;
 }
 
-type ParsedRoot = ReturnType<ReturnType<typeof parse>['root']>;
+export type ParsedRoot = ReturnType<ReturnType<typeof parse>['root']>;
+export type AstNode = ReturnType<ParsedRoot['children']>[number];
 
 const MAX_CACHE_ENTRIES = 64;
 
@@ -101,4 +102,17 @@ export async function countPattern(
 
 export async function readSource(filePath: string, cwd: string): Promise<string> {
   return getSource(path.resolve(cwd, filePath));
+}
+
+/**
+ * Parsed AST for a file, memoized by the same rootCache that serves
+ * findPattern. Returns null for extensions with no grammar. Fact extractors
+ * consume this instead of re-reading the source: findPattern collapses each
+ * match to text and position, which is precisely the structure they need.
+ */
+export async function getFileRoot(filePath: string, cwd: string): Promise<ParsedRoot | null> {
+  const lang = langFromExtension(path.extname(filePath));
+  if (!lang) return null;
+
+  return getRoot(path.resolve(cwd, filePath), lang);
 }
