@@ -69,7 +69,10 @@ seja a linguagem de origem. Extratores futuros traduzem para essa forma.
 **Validado na fase 1 (review externo):** `kind` usa `lambda`, não `arrow` — o nome do nó da gramática
 TS fica só no mapeamento do extrator. `owner` carrega o **id** da classe, não o nome, porque um
 arquivo pode ter duas classes homônimas, e uma closure escrita dentro de um método não é membro
-declarado da classe.
+declarado da classe. Só o `method_definition` recebe owner: uma lambda em inicializador de campo ou
+em bloco `static` fica com `owner: null`, o que mantém `methodCount` e a visão de classe de acordo.
+**Em aberto para a fase 2:** se uma regra precisar tratar `handler = () => {}` como comportamento da
+classe, é `methodCount` que muda junto — não o owner sozinho.
 
 ### Contrato de regra
 
@@ -156,10 +159,13 @@ Ajustes de rota encontrados no código durante a execução:
   um scan real compraria o número ao preço de trabalho que ninguém usa. O campo flui para o `by_tool`
   do relatório assim que o runner passar a extrair de verdade.
 
-**Baseline de custo** (sequencial, 193 arquivos de `src/`): 5.879 fatos, mediana 1,98 ms/arquivo,
-p95 6,08 ms, máximo 25,83 ms, 523 ms somados. A primeira medição da fase deu 5.505 fatos e 378 ms;
-os 374 fatos a mais são os acessos que a dobra de cadeia descartava (achado do review), e a
-remedição correu com a máquina sob carga, então o tempo maior é teto, não custo puro do conserto.
+**Baseline de custo** (sequencial, 193 arquivos de `src/`, mediana de 3 corridas): 6.123 fatos,
+dos quais 4.581 `refs`; mediana 1,68 ms/arquivo, p95 6,12 ms, máximo 21,38 ms, 513 ms somados.
+
+A primeira medição da fase deu 5.505 fatos e 378 ms. O aumento tem **duas causas distintas**, e não
+convém creditá-lo só a uma: os acessos que a dobra de cadeia descartava e que o review recuperou
+(o revisor mediu essa parcela em 354 `refs` no snapshot da rodada 2), e os fatos do próprio código
+que os consertos acrescentaram a `src/` — o extrator cresceu, e ele também é medido.
 
 ### Fase 2 — Contrato e tiers (4.2)
 
