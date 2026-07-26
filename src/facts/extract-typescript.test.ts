@@ -213,12 +213,39 @@ describe('facts/extract-typescript refs', () => {
   });
 
   // A fluent chain is not a Demeter violation: each call returns a new subject,
-  // so depth must not accumulate across it.
+  // so depth must not accumulate across it. The access that follows the call is
+  // still an access, and dropping it would hide it from every rule.
   it('does not accumulate depth across a call in the chain', async () => {
     const store = await extract(`function find(repo: Repo) {\n  return repo.query().name;\n}\n`);
 
     expect(store.refs.every((ref) => ref.depth === 1)).toBe(true);
-    expect(store.refs).toMatchObject([{ root: 'repo', prop: 'query', depth: 1 }]);
+    expect(store.refs).toMatchObject([
+      { root: 'repo', prop: 'name', depth: 1 },
+      { root: 'repo', prop: 'query', depth: 1 },
+    ]);
+  });
+
+  it('restarts the subject after an index without losing what follows it', async () => {
+    const store = await extract(
+      `function pick(orders: Order[], index: Index) {\n  return orders[index.value].name;\n}\n`,
+    );
+
+    expect(store.refs).toMatchObject([
+      { root: 'orders', prop: 'name', depth: 1 },
+      { root: 'index', prop: 'value', depth: 1 },
+    ]);
+  });
+
+  // Parentheses and the non-null assertion are syntax around the same subject,
+  // so a chain wrapped in them must measure exactly like the bare chain.
+  it('reads through parentheses and non-null assertions', async () => {
+    const parenthesized = await extract(
+      `function show(order: Order) {\n  return (order.customer).name;\n}\n`,
+    );
+    const asserted = await extract(`function show(order: Order) {\n  return order!.customer.name;\n}\n`);
+
+    expect(parenthesized.refs).toMatchObject([{ root: 'order', prop: 'customer', depth: 2 }]);
+    expect(asserted.refs).toMatchObject([{ root: 'order', prop: 'customer', depth: 2 }]);
   });
 
   it('attributes each ref to the function that contains it', async () => {

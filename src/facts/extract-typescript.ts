@@ -25,6 +25,14 @@ const FUNCTION_KINDS = new Map<string, FunctionKind>([
 
 const PARAMETER_KINDS = new Set(['required_parameter', 'optional_parameter']);
 
+const TRANSPARENT_KINDS = new Set(['parenthesized_expression', 'non_null_expression']);
+
+/** Where a node that yields a new subject took that subject from. */
+const SUBJECT_SOURCES = new Map([
+  ['call_expression', 'function'],
+  ['subscript_expression', 'object'],
+]);
+
 /** The grammar types kind() as a union over the whole node vocabulary, not as a plain string. */
 function kindOf(node: AstNode): string {
   return String(node.kind());
@@ -132,11 +140,50 @@ function rangeKey(node: AstNode): string {
   return `${start.line}:${start.column}:${end.line}:${end.column}`;
 }
 
+/** Punctuation is typed by the symbol itself; every real node has a word kind. */
+function isPunctuation(node: AstNode): boolean {
+  return !/^[a-z]/.test(kindOf(node));
+}
+
+/** Syntax that wraps an expression without changing the subject it denotes. */
+function unwrap(node: AstNode): AstNode {
+  let current = node;
+
+  while (TRANSPARENT_KINDS.has(kindOf(current))) {
+    const inner = current.children().find((child) => !isPunctuation(child));
+    if (!inner) break;
+    current = inner;
+  }
+
+  return current;
+}
+
 /**
- * Folds an access chain into a single ref. Walking down through `object` stops
- * at the first node that is not a member access, so `repo.query().name` yields
- * depth 1 rather than 2 — the call returns a new subject, and treating that as
- * one deep chain is what makes fluent code look like a Demeter violation.
+ * Names the subject an expression ultimately hangs off. A call or an index
+ * produces a new value, but that value still comes from somewhere, and naming
+ * that origin is what keeps the access attributable to a root.
+ */
+function rootOf(node: AstNode): string | null {
+  let current = unwrap(node);
+
+  for (;;) {
+    const kind = kindOf(current);
+    if (kind === 'identifier' || kind === 'this') return current.text();
+
+    const field = kind === MEMBER_KIND ? 'object' : SUBJECT_SOURCES.get(kind);
+    const next = field ? current.field(field) : null;
+    if (!next) return null;
+
+    current = unwrap(next);
+  }
+}
+
+/**
+ * Folds an access chain into a single ref. Folding stops at the first node that
+ * is not a member access, so `repo.query().name` yields depth 1 rather than 2 —
+ * the call returns a new subject, and treating that as one deep chain is what
+ * makes fluent code look like a Demeter violation. The chain below the call is
+ * left unconsumed, so it is measured on its own as the separate access it is.
  */
 function toRefFact(node: AstNode, functionId: string | null, consumed: Set<string>): RefFact | null {
   let current = node;
@@ -150,15 +197,15 @@ function toRefFact(node: AstNode, functionId: string | null, consumed: Set<strin
 
     const object = current.field('object');
     if (!object) break;
-    current = object;
+    current = unwrap(object);
   }
 
-  const rootKind = kindOf(current);
-  if (rootKind !== 'identifier' && rootKind !== 'this') return null;
+  const root = rootOf(current);
+  if (root === null) return null;
 
   return {
     functionId,
-    root: current.text(),
+    root,
     prop,
     depth,
     line: node.range().start.line + 1,
