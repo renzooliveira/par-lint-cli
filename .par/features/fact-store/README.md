@@ -247,9 +247,25 @@ acaso. Os dois achados eram do CLI, não das regras:
    (`--severity error`) deixa de exibir abstenções de regras `info` — inclusive a de
    `primitive-obsession` em `src/engine/runner.ts`, que só aparece agora com `--severity info`.
 
+**A rodada 3 devolveu um MINOR, e ele cobrava o que a correção 5 tinha deixado de fora.**
+
+7. **A última banda do resumo entrou na conta** (`955f6ee`). `by_confidence_band` era o único campo
+   que a reconstrução do summary não recalculava: atravessava pelo spread `...report.summary` e
+   seguia descrevendo findings que o filtro havia removido — `--category arch` no fixture devolvia
+   lista vazia ao lado de `{uncertain: 3, confident_positive: 1}`. Contá-lo no mesmo laço das outras
+   contagens fecha o caso; **remover o spread fecha a classe**, porque `ReportSummary` tem exatamente
+   os seis campos que a reconstrução atribui, então um sétimo campo futuro falha no typecheck em vez
+   de sobreviver calado ao filtro.
+
+**A rodada 4 fechou a fase com ACCEPT.** O revisor reconstruiu o comportamento anterior por sonda e
+viu o teste novo ficar vermelho com `{uncertain: 3, confident_positive: 1}`; comparou os seis campos
+do `summary` antes e depois da remoção do spread para confirmar que nenhum desapareceu do JSON; e
+rastreou os consumidores — nem os formatters nem o comando `summary` leem `by_confidence_band`, só o
+JSON cru.
+
 **Efeito das correções no self-scan: nenhum.** `law-of-demeter` segue com 5 achados e
 `primitive-obsession` com 2 em `src/`, porque aqui não há alias `self`, cadeia fluente nem interface
-de 4 primitivas. O valor está nos projetos que o par-lint analisa, onde `.pipe()` é rotina. 751
+de 4 primitivas. O valor está nos projetos que o par-lint analisa, onde `.pipe()` é rotina. 752
 testes verdes.
 
 ### Fase 3 — Migração de `domain/` (4.3 + 4.4)
