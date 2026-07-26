@@ -143,6 +143,17 @@ describe('facts/extract-typescript functions', () => {
     expect(multiLine.functions[0]?.paramCount).toBe(3);
   });
 
+  // A declaration with no body still declares behavior, and an interface is
+  // where a domain writes its contract surface. It belongs to no class, so it
+  // stays unowned and out of the methodCount a class body reports.
+  it('records an interface method signature as an unowned method', async () => {
+    const store = await extract(`interface Api {\n  handle(id: string, retries: number): void;\n}\n`);
+
+    expect(store.functions).toMatchObject([
+      { name: 'handle', owner: null, kind: 'method', paramCount: 2 },
+    ]);
+  });
+
   it('returns an empty table for a file without functions', async () => {
     const store = await extract(`export const NAME = 'par-lint';\n`);
 

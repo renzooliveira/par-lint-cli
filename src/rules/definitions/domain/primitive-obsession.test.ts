@@ -62,6 +62,19 @@ describe('domain/primitive-obsession', () => {
     expect(findings[0]!.message).toContain('4 primitive');
   });
 
+  // An interface is where the domain writes its contract, so a naked-primitive
+  // signature there is the version worth catching. The v1 regex read any line
+  // that looked like a signature and saw it; reading implementations only does
+  // not.
+  it('flags an interface method with 4+ primitive params', async () => {
+    const { findings } = await evaluateSource(
+      `export interface Api {\n  handle(a: string, b: number, c: boolean, d: string): void;\n}\n`,
+    );
+
+    expect(findings).toHaveLength(1);
+    expect(findings[0]!.message).toContain('4 primitive');
+  });
+
   it('derives confidence from the declared evidence class', async () => {
     const { findings } = await evaluate('violations/primitive-obsession.service.ts', FIXTURES);
 

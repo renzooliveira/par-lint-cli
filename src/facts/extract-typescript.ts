@@ -20,6 +20,10 @@ const FUNCTION_KINDS = new Map<string, FunctionKind>([
   ['function_declaration', 'function'],
   ['function_expression', 'function'],
   ['method_definition', 'method'],
+  // A declaration with no body is still a declaration of behavior. An interface
+  // method is the domain's contract surface, and leaving it out would hide from
+  // every rule the signatures written where the domain is most visible.
+  ['method_signature', 'method'],
   // The grammar node is TypeScript's; the fact is the language-neutral concept.
   ['arrow_function', 'lambda'],
 ]);
