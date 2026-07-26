@@ -47,6 +47,21 @@ describe('facts/extract-typescript functions', () => {
     });
   });
 
+  // The schema declares these three kinds, so an extractor that folds them into
+  // `method` leaves rules unable to tell a constructor from behavior.
+  it('separates constructor, getter and setter from a plain method', async () => {
+    const store = await extract(
+      `class C {\n  constructor() {}\n  get value(): number {\n    return 1;\n  }\n  set value(v: number) {}\n  plain(): void {}\n}\n`,
+    );
+
+    expect(store.functions.map((fn) => ({ name: fn.name, kind: fn.kind }))).toEqual([
+      { name: 'constructor', kind: 'constructor' },
+      { name: 'value', kind: 'getter' },
+      { name: 'value', kind: 'setter' },
+      { name: 'plain', kind: 'method' },
+    ]);
+  });
+
   it('names an arrow function after the binding it is assigned to', async () => {
     const store = await extract(`const double = (value: number) => value * 2;\n`);
 

@@ -60,6 +60,22 @@ function toParamFact(node: AstNode, functionId: string, position: number): Param
   };
 }
 
+/**
+ * A method declaration carries its own category: the grammar puts a bare
+ * `get`/`set` token ahead of an accessor, and the constructor is named by the
+ * language. Folding all three into `method` would leave a rule unable to tell
+ * construction from behavior.
+ */
+function methodKindOf(node: AstNode): FunctionKind {
+  const marker = node.children()[0];
+  const markerKind = marker ? kindOf(marker) : '';
+
+  if (markerKind === 'get') return 'getter';
+  if (markerKind === 'set') return 'setter';
+
+  return node.field('name')?.text() === 'constructor' ? 'constructor' : 'method';
+}
+
 function nameOf(node: AstNode, hint: string | null): string {
   return node.field('name')?.text() ?? hint ?? '(anonymous)';
 }
@@ -170,8 +186,9 @@ function walk(node: AstNode, scope: Scope, state: State): void {
   const nodeKind = kindOf(node);
   const next: Scope = { ...scope, hint: null };
 
-  const kind = FUNCTION_KINDS.get(nodeKind);
-  if (kind) {
+  const baseKind = FUNCTION_KINDS.get(nodeKind);
+  if (baseKind) {
+    const kind = nodeKind === METHOD_KIND ? methodKindOf(node) : baseKind;
     const id = `f${tables.functions.length}`;
     const parameters = parameterNodes(node);
     tables.params.push(...parameters.map((param, position) => toParamFact(param, id, position)));
