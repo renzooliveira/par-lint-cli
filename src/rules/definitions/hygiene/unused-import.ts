@@ -27,7 +27,11 @@ export const unusedImportRule: RuleDefinition = {
       const match = IMPORT_RE.exec(lines[i]!);
       if (!match) continue;
 
-      const identifiers = match[1]!.split(',').map(s => s.trim().split(/\s+as\s+/).pop()!.trim()).filter(Boolean);
+      // `type` modifies the import; the name being imported is what follows it,
+      // and it is that name the file uses.
+      const identifiers = match[1]!.split(',')
+        .map(s => s.trim().replace(/^type\s+/, '').split(/\s+as\s+/).pop()!.trim())
+        .filter(Boolean);
 
       for (const id of identifiers) {
         const usageRe = new RegExp(`\\b${id}\\b`);

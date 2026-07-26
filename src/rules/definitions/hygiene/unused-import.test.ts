@@ -22,4 +22,13 @@ describe('hygiene/unused-import', () => {
 
     expect(findings).toHaveLength(0);
   });
+
+  // `type` is a modifier on the import, not part of the name being imported —
+  // carrying it into the identifier makes every usage of that name invisible.
+  it('passes an import whose type modifier is inline', async () => {
+    const file = categorizeFile('valid/hygiene/inline-type-import.service.ts');
+    const findings = await unusedImportRule.run(file, config, FIXTURES);
+
+    expect(findings).toHaveLength(0);
+  });
 });
