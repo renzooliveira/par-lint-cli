@@ -417,6 +417,25 @@ describe('facts/extract-typescript refs', () => {
     ]);
   });
 
+  // A class handed back as a value declares members exactly like a named one,
+  // and the boundary it opens is what keeps its accesses from being read as the
+  // enclosing class's.
+  it('records a class written as an expression', async () => {
+    const store = await extract(
+      `class Outer {\n  temp: string;\n\n  make() {\n    return class {\n      temp = "other";\n\n      read() {\n        return this.temp;\n      }\n    };\n  }\n}\n`,
+    );
+
+    expect(store.classes).toMatchObject([
+      { id: 'c0', name: 'Outer' },
+      { id: 'c1', name: '(anonymous)', fieldCount: 1, methodCount: 1 },
+    ]);
+    expect(store.fields).toMatchObject([
+      { name: 'temp', classId: 'c0' },
+      { name: 'temp', classId: 'c1' },
+    ]);
+    expect(store.refs).toMatchObject([{ prop: 'temp', classId: 'c1' }]);
+  });
+
   it('leaves an access outside any class without a class', async () => {
     const store = await extract(`function send(p: P) {\n  return p.id;\n}\n`);
 

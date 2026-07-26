@@ -233,6 +233,37 @@ describe('domain/temporary-field', () => {
     expect(findings).toEqual([]);
   });
 
+  // A class handed back as a value is a class of its own: without that boundary
+  // its accesses count against the class that returns it, and both fields go
+  // unreported.
+  it('judges a class written as an expression apart from the one that returns it', async () => {
+    const { findings } = await evaluateSource([
+      'class Outer {',
+      '  temp: string;',
+      '',
+      '  process() {',
+      '    this.temp = "done";',
+      '  }',
+      '',
+      '  make() {',
+      '    return class {',
+      '      temp = "other";',
+      '',
+      '      read() {',
+      '        return this.temp;',
+      '      }',
+      '    };',
+      '  }',
+      '}',
+      '',
+    ].join('\n'));
+
+    expect(findings.map((finding) => finding.message)).toEqual([
+      expect.stringContaining("only used in method 'process'"),
+      expect.stringContaining("only used in method 'read'"),
+    ]);
+  });
+
   // Where an access is written says which class it belongs to, but not which
   // object `this` is: a function can declare the instance as its receiver and
   // reach the field from outside every class body.

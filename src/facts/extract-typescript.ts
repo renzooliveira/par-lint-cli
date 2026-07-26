@@ -16,6 +16,18 @@ const MEMBER_KIND = 'member_expression';
 
 const PRIMITIVE_TYPES = new Set(['string', 'number', 'boolean', 'bigint', 'symbol']);
 
+/**
+ * Kinds that open a class. A class handed back as a value declares its members
+ * exactly like a named one, so what makes a class here is the body it writes and
+ * not whether a statement or an expression holds it. The `class` keyword carries
+ * the same kind as the expression it opens, and is told apart by having no body.
+ */
+const CLASS_KINDS = new Set(['class_declaration', 'class', 'abstract_class_declaration']);
+
+function isClass(node: AstNode, nodeKind: string): boolean {
+  return CLASS_KINDS.has(nodeKind) && node.field('body') !== null;
+}
+
 const FUNCTION_KINDS = new Map<string, FunctionKind>([
   ['function_declaration', 'function'],
   ['function_expression', 'function'],
@@ -350,7 +362,7 @@ function walk(node: AstNode, scope: Scope, state: State): void {
     next.functionId = id;
   }
 
-  if (nodeKind === 'class_declaration') {
+  if (isClass(node, nodeKind)) {
     const classFact = toClassFact(node, tables.classes.length);
     tables.classes.push(classFact);
     next.owner = classFact.id;
