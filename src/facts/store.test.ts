@@ -44,6 +44,22 @@ describe('facts/store caching', () => {
     expect(after.functions.map((fn) => fn.name)).toEqual(['first', 'second']);
   });
 
+  // The file hash and the parsed tree are read independently, so a store can be
+  // built from an older parse than the hash that would key it. Filing it under
+  // the newer hash would make the stale facts permanent.
+  it('does not file a store built from a stale parse under the new hash', async () => {
+    dir = await mkdtemp(path.join(tmpdir(), 'facts-store-'));
+    await writeFile(path.join(dir, 'sample.ts'), ONE_FUNCTION, 'utf-8');
+    await getFactStore('sample.ts', dir);
+
+    await writeFile(path.join(dir, 'sample.ts'), TWO_FUNCTIONS, 'utf-8');
+    await getFactStore('sample.ts', dir);
+    clearAstCache();
+
+    const fresh = await getFactStore('sample.ts', dir);
+    expect(fresh.functions.map((fn) => fn.name)).toEqual(['first', 'second']);
+  });
+
   it('builds a store for every TypeScript fixture in the repo', async () => {
     const repoRoot = path.resolve(import.meta.dirname, '../..');
     const fixturesDir = path.join(repoRoot, 'fixtures');

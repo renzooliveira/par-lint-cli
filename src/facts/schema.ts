@@ -68,6 +68,12 @@ export interface RefFact {
 
 export interface FactStore {
   file: string;
+  /**
+   * Hash of the source these facts were read from. It identifies the content
+   * itself rather than the file, so a store is never confused with the facts of
+   * a different version of the same path.
+   */
+  content_hash: string;
   functions: FunctionFact[];
   params: ParamFact[];
   classes: ClassFact[];

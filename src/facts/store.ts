@@ -34,6 +34,11 @@ export function clearFactStoreCache(): void {
  * means a store outlives the run that built it and is discarded only when the
  * file actually changes — which is the same invalidation the finding cache
  * already uses, one level lower.
+ *
+ * The file on disk answers whether a cached store still applies, but the entry
+ * is filed under the hash the store itself carries. A parse served from cache
+ * may be older than the file, and filing those facts under the newer hash would
+ * make the stale reading permanent.
  */
 export async function getFactStore(filePath: string, cwd: string): Promise<FactStore> {
   const absPath = path.resolve(cwd, filePath);
@@ -43,7 +48,7 @@ export async function getFactStore(filePath: string, cwd: string): Promise<FactS
   if (cached?.hash === hash) return cached.store;
 
   const store = await extractTypescriptFacts(filePath, cwd);
-  cacheSet(absPath, { hash, store });
+  cacheSet(absPath, { hash: store.content_hash, store });
 
   return store;
 }

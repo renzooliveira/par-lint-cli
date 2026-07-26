@@ -4,6 +4,7 @@ import { createFactQuery } from './query.js';
 
 const STORE: FactStore = {
   file: 'order.service.ts',
+  content_hash: 'ffffffffffffffff',
   functions: [
     { id: 'f0', name: 'total', owner: 'c0', kind: 'method', line: 4, endLine: 8, paramCount: 1, lineCount: 5 },
     { id: 'f1', name: 'clear', owner: 'c0', kind: 'method', line: 10, endLine: 11, paramCount: 0, lineCount: 2 },

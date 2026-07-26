@@ -1,4 +1,5 @@
 import { getFileRoot, type AstNode } from '../adapters/ast-grep.js';
+import { hashText } from '../engine/cache.js';
 import type {
   ClassFact,
   FactStore,
@@ -284,5 +285,12 @@ export async function extractTypescriptFacts(filePath: string, cwd: string): Pro
     walk(root, { owner: null, hint: null, functionId: null }, { tables, consumed: new Set() });
   }
 
-  return { file: filePath, ...tables, extract_ms: performance.now() - startedAt };
+  return {
+    file: filePath,
+    // Hashing the parsed text rather than the file on disk keeps the store tied
+    // to the source it actually describes, even when the parse came from cache.
+    content_hash: hashText(root?.text() ?? ''),
+    ...tables,
+    extract_ms: performance.now() - startedAt,
+  };
 }
