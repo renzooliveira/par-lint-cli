@@ -1,5 +1,15 @@
 import { getFileRoot, type AstNode } from '../adapters/ast-grep.js';
-import type { FactStore, FunctionFact, FunctionKind, ParamFact } from './schema.js';
+import type {
+  ClassFact,
+  FactStore,
+  FieldFact,
+  FunctionFact,
+  FunctionKind,
+  ParamFact,
+} from './schema.js';
+
+const FIELD_KIND = 'public_field_definition';
+const METHOD_KIND = 'method_definition';
 
 const PRIMITIVE_TYPES = new Set(['string', 'number', 'boolean', 'bigint', 'symbol']);
 
@@ -17,6 +27,11 @@ function kindOf(node: AstNode): string {
   return String(node.kind());
 }
 
+/** Annotations arrive as ": Type"; the leading colon is syntax, not part of the type. */
+function typeTextOf(node: AstNode): string | null {
+  return node.field('type')?.text().replace(/^:\s*/, '') ?? null;
+}
+
 function parameterNodes(node: AstNode): AstNode[] {
   const formal = node.field('parameters');
   if (formal) {
@@ -30,7 +45,7 @@ function parameterNodes(node: AstNode): AstNode[] {
 }
 
 function toParamFact(node: AstNode, functionId: string, position: number): ParamFact {
-  const typeText = node.field('type')?.text().replace(/^:\s*/, '') ?? null;
+  const typeText = typeTextOf(node);
 
   return {
     functionId,
@@ -73,9 +88,28 @@ function toFunctionFact(
 interface Tables {
   functions: FunctionFact[];
   params: ParamFact[];
+  classes: ClassFact[];
+  fields: FieldFact[];
 }
 
-function walk(node: AstNode, owner: string | null, hint: string | null, tables: Tables): void {
+interface Owner {
+  id: string;
+  name: string;
+}
+
+function toClassFact(node: AstNode, index: number): ClassFact {
+  const members = node.field('body')?.children() ?? [];
+
+  return {
+    id: `c${index}`,
+    name: node.field('name')?.text() ?? '(anonymous)',
+    line: node.range().start.line + 1,
+    methodCount: members.filter((member) => kindOf(member) === METHOD_KIND).length,
+    fieldCount: members.filter((member) => kindOf(member) === FIELD_KIND).length,
+  };
+}
+
+function walk(node: AstNode, owner: Owner | null, hint: string | null, tables: Tables): void {
   const nodeKind = kindOf(node);
   const kind = FUNCTION_KINDS.get(nodeKind);
   if (kind) {
@@ -83,11 +117,26 @@ function walk(node: AstNode, owner: string | null, hint: string | null, tables: 
     const parameters = parameterNodes(node);
     tables.params.push(...parameters.map((param, position) => toParamFact(param, id, position)));
     tables.functions.push(
-      toFunctionFact(node, kind, owner, hint, tables.functions.length, parameters.length),
+      toFunctionFact(node, kind, owner?.name ?? null, hint, tables.functions.length, parameters.length),
     );
   }
 
-  const nextOwner = nodeKind === 'class_declaration' ? (node.field('name')?.text() ?? owner) : owner;
+  let nextOwner = owner;
+  if (nodeKind === 'class_declaration') {
+    const classFact = toClassFact(node, tables.classes.length);
+    tables.classes.push(classFact);
+    nextOwner = { id: classFact.id, name: classFact.name };
+  }
+
+  if (nodeKind === FIELD_KIND && owner) {
+    tables.fields.push({
+      classId: owner.id,
+      name: node.field('name')?.text() ?? '(anonymous)',
+      typeText: typeTextOf(node),
+      line: node.range().start.line + 1,
+    });
+  }
+
   // A declarator passes its binding name down so the arrow function it holds
   // is named after it rather than reported as anonymous.
   const nextHint = nodeKind === 'variable_declarator' ? (node.field('name')?.text() ?? null) : null;
@@ -99,7 +148,7 @@ function walk(node: AstNode, owner: string | null, hint: string | null, tables: 
 
 export async function extractTypescriptFacts(filePath: string, cwd: string): Promise<FactStore> {
   const root = await getFileRoot(filePath, cwd);
-  const tables: Tables = { functions: [], params: [] };
+  const tables: Tables = { functions: [], params: [], classes: [], fields: [] };
 
   if (root) {
     walk(root, null, null, tables);

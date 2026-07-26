@@ -119,3 +119,48 @@ describe('facts/extract-typescript params', () => {
     expect(store.params.map((p) => p.typeText)).toEqual(['string', 'Config']);
   });
 });
+
+const ENTITY = `class Order {
+  private total: number = 0;
+  readonly customer: Customer;
+
+  add(item: Item): void {}
+  clear(): void {}
+}
+`;
+
+describe('facts/extract-typescript classes and fields', () => {
+  afterEach(async () => {
+    clearAstCache();
+    await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+  });
+
+  it('counts the methods and fields a class declares', async () => {
+    const store = await extract(ENTITY);
+
+    expect(store.classes).toHaveLength(1);
+    expect(store.classes[0]).toMatchObject({
+      name: 'Order',
+      line: 1,
+      methodCount: 2,
+      fieldCount: 2,
+    });
+  });
+
+  it('records each field with its opaque type and line, linked to its class', async () => {
+    const store = await extract(ENTITY);
+
+    const classId = store.classes[0]?.id;
+    expect(store.fields).toMatchObject([
+      { classId, name: 'total', typeText: 'number', line: 2 },
+      { classId, name: 'customer', typeText: 'Customer', line: 3 },
+    ]);
+  });
+
+  it('reports a class with no fields as empty rather than absent', async () => {
+    const store = await extract(`class Gateway {\n  send(): void {}\n}\n`);
+
+    expect(store.classes[0]).toMatchObject({ name: 'Gateway', methodCount: 1, fieldCount: 0 });
+    expect(store.fields).toEqual([]);
+  });
+});

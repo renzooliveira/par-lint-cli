@@ -31,8 +31,25 @@ export interface ParamFact {
   position: number;
 }
 
+export interface ClassFact {
+  id: string;
+  name: string;
+  line: number;
+  methodCount: number;
+  fieldCount: number;
+}
+
+export interface FieldFact {
+  classId: string;
+  name: string;
+  typeText: string | null;
+  line: number;
+}
+
 export interface FactStore {
   file: string;
   functions: FunctionFact[];
   params: ParamFact[];
+  classes: ClassFact[];
+  fields: FieldFact[];
 }
