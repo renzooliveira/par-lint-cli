@@ -19,8 +19,7 @@
     "test:watch": "vitest",
     "test:smoke": "PAR_LINT_SMOKE=1 vitest run e2e/install-smoke.test.ts",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint src/",
-    "par-lint": "node ./dist/cli/index.js"
+    "par-lint": "node ./dist/index.js"
   },
   "author": "Renzo Oliveira",
   "license": "MIT",
