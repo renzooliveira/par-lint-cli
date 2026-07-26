@@ -26,12 +26,31 @@ const FUNCTION_KINDS = new Map<string, FunctionKind>([
 
 const PARAMETER_KINDS = new Set(['required_parameter', 'optional_parameter']);
 
-const TRANSPARENT_KINDS = new Set(['parenthesized_expression', 'non_null_expression']);
+/**
+ * Syntax that wraps an expression without changing the subject it denotes,
+ * mapped to where its operand sits among the named children. Everything puts
+ * the operand first except the angle-bracket assertion, which writes the type
+ * ahead of the value it asserts about.
+ */
+const TRANSPARENT_KINDS = new Map<string, 'first' | 'last'>([
+  ['parenthesized_expression', 'first'],
+  ['non_null_expression', 'first'],
+  ['as_expression', 'first'],
+  ['satisfies_expression', 'first'],
+  ['type_assertion', 'last'],
+]);
 
-/** Where a node that yields a new subject took that subject from. */
-const SUBJECT_SOURCES = new Map([
-  ['call_expression', 'function'],
-  ['subscript_expression', 'object'],
+/**
+ * Nodes that hand back a new subject. The value is new, but it still came from
+ * an operand, and that operand is always the first named child: the callee of a
+ * call, the collection of an index, the constructor of a `new`, the promise of
+ * an `await`.
+ */
+const SUBJECT_SOURCES = new Set([
+  'call_expression',
+  'subscript_expression',
+  'new_expression',
+  'await_expression',
 ]);
 
 /** The grammar types kind() as a union over the whole node vocabulary, not as a plain string. */
@@ -76,11 +95,13 @@ function toParamFact(node: AstNode, functionId: string, position: number): Param
  * construction from behavior.
  */
 function methodKindOf(node: AstNode): FunctionKind {
-  const marker = node.children()[0];
-  const markerKind = marker ? kindOf(marker) : '';
-
-  if (markerKind === 'get') return 'getter';
-  if (markerKind === 'set') return 'setter';
+  // The marker sits among the declaration's own children, after any modifier —
+  // reading only the first child would miss `public get` and `static get`.
+  for (const child of node.children()) {
+    const kind = kindOf(child);
+    if (kind === 'get') return 'getter';
+    if (kind === 'set') return 'setter';
+  }
 
   return node.field('name')?.text() === 'constructor' ? 'constructor' : 'method';
 }
@@ -141,28 +162,31 @@ function rangeKey(node: AstNode): string {
   return `${start.line}:${start.column}:${end.line}:${end.column}`;
 }
 
-/** Punctuation is typed by the symbol itself; every real node has a word kind. */
-function isPunctuation(node: AstNode): boolean {
-  return !/^[a-z]/.test(kindOf(node));
+/** Keywords and punctuation are anonymous; only real nodes carry a name. */
+function namedChildren(node: AstNode): AstNode[] {
+  return node.children().filter((child) => child.isNamed());
 }
 
 /** Syntax that wraps an expression without changing the subject it denotes. */
 function unwrap(node: AstNode): AstNode {
   let current = node;
 
-  while (TRANSPARENT_KINDS.has(kindOf(current))) {
-    const inner = current.children().find((child) => !isPunctuation(child));
-    if (!inner) break;
+  for (;;) {
+    const side = TRANSPARENT_KINDS.get(kindOf(current));
+    if (!side) return current;
+
+    const operands = namedChildren(current);
+    const inner = side === 'first' ? operands[0] : operands[operands.length - 1];
+    if (!inner) return current;
+
     current = inner;
   }
-
-  return current;
 }
 
 /**
- * Names the subject an expression ultimately hangs off. A call or an index
- * produces a new value, but that value still comes from somewhere, and naming
- * that origin is what keeps the access attributable to a root.
+ * Names the subject an expression ultimately hangs off. A call, an index, a
+ * `new` or an `await` produces a new value, but that value still comes from
+ * somewhere, and naming that origin is what keeps the access attributable.
  */
 function rootOf(node: AstNode): string | null {
   let current = unwrap(node);
@@ -171,11 +195,11 @@ function rootOf(node: AstNode): string | null {
     const kind = kindOf(current);
     if (kind === 'identifier' || kind === 'this') return current.text();
 
-    const field = kind === MEMBER_KIND ? 'object' : SUBJECT_SOURCES.get(kind);
-    const next = field ? current.field(field) : null;
-    if (!next) return null;
+    const next = kind === MEMBER_KIND ? current.field('object') : null;
+    const source = next ?? (SUBJECT_SOURCES.has(kind) ? namedChildren(current)[0] : undefined);
+    if (!source) return null;
 
-    current = unwrap(next);
+    current = unwrap(source);
   }
 }
 
@@ -236,13 +260,15 @@ function walk(node: AstNode, scope: Scope, state: State): void {
     const id = `f${tables.functions.length}`;
     const parameters = parameterNodes(node);
     tables.params.push(...parameters.map((param, position) => toParamFact(param, id, position)));
+    // Only a method declaration is a member the class body declares. A field
+    // initializer, a static block and a nested closure all sit inside the class
+    // without being members of it, and owning them would put the class view at
+    // odds with the methodCount the same class reports.
+    const owner = nodeKind === METHOD_KIND ? scope.owner : null;
     tables.functions.push(
-      toFunctionFact(node, kind, scope.owner, scope.hint, tables.functions.length, parameters.length),
+      toFunctionFact(node, kind, owner, scope.hint, tables.functions.length, parameters.length),
     );
     next.functionId = id;
-    // Whatever this function declares inside itself belongs to the function,
-    // not to the class the function is a member of.
-    next.owner = null;
   }
 
   if (nodeKind === 'class_declaration') {

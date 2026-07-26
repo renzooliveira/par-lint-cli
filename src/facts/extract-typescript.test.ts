@@ -76,6 +76,34 @@ describe('facts/extract-typescript functions', () => {
     ]);
   });
 
+  it('reads the accessor marker past its modifiers', async () => {
+    const store = await extract(
+      `class C {\n  public get a(): number {\n    return 1;\n  }\n  private set b(v: number) {}\n  static get c(): number {\n    return 2;\n  }\n}\n`,
+    );
+
+    expect(store.functions.map((fn) => `${fn.name}:${fn.kind}`)).toEqual([
+      'a:getter',
+      'b:setter',
+      'c:getter',
+    ]);
+  });
+
+  // A field initializer and a static block sit inside the class body but are not
+  // declarations of members, so counting them as methods is what would make
+  // methodCount and the class view disagree.
+  it('owns only the functions the class body declares as methods', async () => {
+    const store = await extract(
+      `class Service {\n  handler = () => 1;\n  static {\n    const boot = () => 2;\n    boot();\n  }\n  method(): void {}\n}\n`,
+    );
+
+    expect(store.functions.map((fn) => `${fn.name}:${fn.owner}`)).toEqual([
+      '(anonymous):null',
+      'boot:null',
+      'method:c0',
+    ]);
+    expect(store.classes[0]?.methodCount).toBe(1);
+  });
+
   it('names an arrow function after the binding it is assigned to', async () => {
     const store = await extract(`const double = (value: number) => value * 2;\n`);
 
@@ -234,6 +262,28 @@ describe('facts/extract-typescript refs', () => {
       { root: 'orders', prop: 'name', depth: 1 },
       { root: 'index', prop: 'value', depth: 1 },
     ]);
+  });
+
+  // Construction and await both hand back a value that came from somewhere, so
+  // the access on that value stays attributable instead of disappearing.
+  it('names the subject a constructed or awaited value came from', async () => {
+    const constructed = await extract(`function f(): unknown {\n  return new X().y;\n}\n`);
+    const awaited = await extract(`function f(p: Promise<Box>): unknown {\n  return (await p).x;\n}\n`);
+
+    expect(constructed.refs).toMatchObject([{ root: 'X', prop: 'y', depth: 1 }]);
+    expect(awaited.refs).toMatchObject([{ root: 'p', prop: 'x', depth: 1 }]);
+  });
+
+  // A type assertion changes nothing at runtime, so the three spellings must
+  // measure exactly like the bare access they wrap.
+  it('reads through the type assertions the way it reads through parentheses', async () => {
+    const asWritten = await extract(`function f(value: unknown) {\n  return (value as Box).name;\n}\n`);
+    const angled = await extract(`function f(value: unknown) {\n  return (<Box>value).name;\n}\n`);
+    const satisfied = await extract(`function f(value: unknown) {\n  return (value satisfies Box).name;\n}\n`);
+
+    for (const store of [asWritten, angled, satisfied]) {
+      expect(store.refs).toMatchObject([{ root: 'value', prop: 'name', depth: 1 }]);
+    }
   });
 
   // Parentheses and the non-null assertion are syntax around the same subject,
