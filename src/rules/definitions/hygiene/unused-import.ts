@@ -27,10 +27,12 @@ export const unusedImportRule: RuleDefinition = {
       const match = IMPORT_RE.exec(lines[i]!);
       if (!match) continue;
 
-      // `type` modifies the import; the name being imported is what follows it,
-      // and it is that name the file uses.
+      // The name the file uses is the alias when there is one, and the imported
+      // name otherwise. `type` is a modifier on that name — but only once the
+      // alias is out of the way, since `{ type as x }` imports a binding that is
+      // itself named `type`.
       const identifiers = match[1]!.split(',')
-        .map(s => s.trim().replace(/^type\s+/, '').split(/\s+as\s+/).pop()!.trim())
+        .map(s => s.trim().split(/\s+as\s+/).pop()!.trim().replace(/^type\s+/, ''))
         .filter(Boolean);
 
       for (const id of identifiers) {

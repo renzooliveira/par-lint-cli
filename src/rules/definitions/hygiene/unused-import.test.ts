@@ -31,4 +31,14 @@ describe('hygiene/unused-import', () => {
 
     expect(findings).toHaveLength(0);
   });
+
+  // `type` is also a legal exported name, and TypeScript reads `{ type as x }`
+  // as that name renamed — so here the alias is the identifier the file uses,
+  // and there is no modifier to strip.
+  it('passes an import of a binding literally named type', async () => {
+    const file = categorizeFile('valid/hygiene/type-as-alias.service.ts');
+    const findings = await unusedImportRule.run(file, config, FIXTURES);
+
+    expect(findings).toHaveLength(0);
+  });
 });
