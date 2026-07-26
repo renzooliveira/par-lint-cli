@@ -11,7 +11,7 @@ export const tosignalMissingInitialvalueRule: RuleDefinition = {
   principle: 'Without initialValue, toSignal returns T | undefined, complicating template logic',
   applicable_to: ['is_typescript'],
 
-  async run(file, config, cwd) {
+  async run(file, _config, cwd) {
     if (!file.path.endsWith('.ts')) return [];
 
     const source = await readSource(file.path, cwd);

@@ -4,7 +4,6 @@ import { createFinding } from '../../../engine/finding.js';
 
 const FIELD_RE = /^\s+(?:private\s+|protected\s+|public\s+)?(\w+)\s*[?!]?\s*[:=]/;
 const READONLY_RE = /\breadonly\b/;
-const THIS_ASSIGN_RE = /this\.(\w+)\s*=/;
 const CONSTRUCTOR_RE = /^\s*constructor\s*\(/;
 
 export const preferReadonlyPropertyRule: RuleDefinition = {
@@ -16,7 +15,7 @@ export const preferReadonlyPropertyRule: RuleDefinition = {
   principle: 'Properties that never change should be readonly to prevent accidental mutation',
   applicable_to: ['is_typescript'],
 
-  async run(file, config, cwd) {
+  async run(file, _config, cwd) {
     if (!file.path.endsWith('.ts') || file.path.endsWith('.spec.ts') || file.path.endsWith('.test.ts')) return [];
 
     const source = await readSource(file.path, cwd);

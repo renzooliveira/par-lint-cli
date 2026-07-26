@@ -11,7 +11,7 @@ export const ionicmoduleInStandaloneRule: RuleDefinition = {
   principle: 'Standalone components should import individual Ionic components for tree-shaking',
   applicable_to: ['is_component', 'is_typescript'],
 
-  async run(file, config, cwd) {
+  async run(file, _config, cwd) {
     if (!file.path.endsWith('.ts')) return [];
 
     const source = await readSource(file.path, cwd);

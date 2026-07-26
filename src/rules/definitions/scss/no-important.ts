@@ -11,7 +11,7 @@ export const noImportantRule: RuleDefinition = {
   principle: '!important breaks CSS specificity cascade and makes maintenance harder',
   applicable_to: ['is_scss', 'is_style'],
 
-  async run(file, config, cwd) {
+  async run(file, _config, cwd) {
     if (!file.path.endsWith('.scss') && !file.path.endsWith('.css')) return [];
 
     const source = await readSource(file.path, cwd);

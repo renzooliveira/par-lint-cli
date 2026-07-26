@@ -15,7 +15,7 @@ export const preferReadonlyParameterRule: RuleDefinition = {
   principle: 'Object parameters should be Readonly<T> to prevent accidental mutation of inputs',
   applicable_to: ['is_typescript'],
 
-  async run(file, config, cwd) {
+  async run(file, _config, cwd) {
     if (!file.path.endsWith('.ts') || file.path.endsWith('.spec.ts') || file.path.endsWith('.test.ts')) return [];
     if (file.path.includes('.model.') || file.path.includes('.interface.') || file.path.includes('.dto.')) return [];
 

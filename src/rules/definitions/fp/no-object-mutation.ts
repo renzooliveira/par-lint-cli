@@ -17,7 +17,7 @@ export const noObjectMutationRule: RuleDefinition = {
   principle: 'Prefer immutable updates (spread, Object.assign) over direct mutation',
   applicable_to: ['is_typescript'],
 
-  async run(file, config, cwd) {
+  async run(file, _config, cwd) {
     if (!file.path.endsWith('.ts') || file.path.endsWith('.spec.ts') || file.path.endsWith('.test.ts')) return [];
     if (BUILDER_RE.test(file.path)) return [];
 

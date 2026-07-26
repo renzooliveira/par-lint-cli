@@ -23,7 +23,7 @@ export const preferIonComponentRule: RuleDefinition = {
   principle: 'Ionic components provide consistent cross-platform styling and behavior',
   applicable_to: ['is_template', 'is_html'],
 
-  async run(file, config, cwd) {
+  async run(file, _config, cwd) {
     if (!file.path.endsWith('.html')) return [];
 
     const source = await readSource(file.path, cwd);

@@ -18,14 +18,13 @@ export const temporaryFieldRule: RuleDefinition = {
   principle: 'A field used in only one method should be a local variable',
   applicable_to: ['is_typescript'],
 
-  async run(file, config, cwd) {
+  async run(file, _config, cwd) {
     if (!file.path.endsWith('.ts') || file.path.endsWith('.spec.ts') || file.path.endsWith('.test.ts')) return [];
 
     const source = await readSource(file.path, cwd);
     const lines = source.split('\n');
 
     let inClass = false;
-    let classLine = 0;
     const fieldLines = new Map<string, number>();
     const fieldUsage = new Map<string, Set<string>>();
     let currentMethod = '';
@@ -36,7 +35,6 @@ export const temporaryFieldRule: RuleDefinition = {
 
       if (/^\s*(?:export\s+)?class\s+/.test(line)) {
         inClass = true;
-        classLine = i + 1;
         braceDepth = 0;
       }
 

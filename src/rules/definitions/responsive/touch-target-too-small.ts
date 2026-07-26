@@ -15,7 +15,7 @@ export const touchTargetTooSmallRule: RuleDefinition = {
   principle: 'WCAG/Apple/Google minimum touch target is 44x44px for accessibility',
   applicable_to: ['is_scss', 'is_css'],
 
-  async run(file, config, cwd) {
+  async run(file, _config, cwd) {
     if (!file.path.endsWith('.scss') && !file.path.endsWith('.css')) return [];
 
     const source = await readSource(file.path, cwd);

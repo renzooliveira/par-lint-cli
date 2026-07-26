@@ -14,7 +14,7 @@ export const preferIonGridRule: RuleDefinition = {
   principle: 'Use ion-grid/ion-row/ion-col for column layouts — they handle responsive breakpoints natively',
   applicable_to: ['is_scss', 'is_css'],
 
-  async run(file, config, cwd) {
+  async run(file, _config, cwd) {
     if (!file.path.endsWith('.scss') && !file.path.endsWith('.css')) return [];
     if (!file.path.includes('page') && !file.path.includes('component')) return [];
 

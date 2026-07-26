@@ -15,7 +15,7 @@ export const wrongLifecycleRule: RuleDefinition = {
   principle: 'In Ionic, ngOnInit runs once; ionViewWillEnter re-runs on tab/back navigation',
   applicable_to: ['is_typescript'],
 
-  async run(file, config, cwd) {
+  async run(file, _config, cwd) {
     if (!file.path.endsWith('.ts') || file.path.endsWith('.spec.ts') || file.path.endsWith('.test.ts')) return [];
     if (!file.path.includes('.page.') && !file.path.includes('/pages/')) return [];
 

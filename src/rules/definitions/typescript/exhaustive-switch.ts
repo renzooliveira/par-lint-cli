@@ -11,7 +11,7 @@ export const exhaustiveSwitchRule: RuleDefinition = {
   principle: 'Exhaustive switches with never-check catch missing cases at compile time',
   applicable_to: ['is_typescript'],
 
-  async run(file, config, cwd) {
+  async run(file, _config, cwd) {
     if (!file.path.endsWith('.ts') || file.path.endsWith('.spec.ts') || file.path.endsWith('.test.ts')) return [];
 
     const source = await readSource(file.path, cwd);

@@ -11,7 +11,7 @@ export const elseAfterReturnRule: RuleDefinition = {
   principle: 'Early returns eliminate nesting and improve readability',
   applicable_to: ['is_typescript'],
 
-  async run(file, config, cwd) {
+  async run(file, _config, cwd) {
     if (!file.path.endsWith('.ts') || file.path.endsWith('.spec.ts') || file.path.endsWith('.test.ts')) return [];
 
     const source = await readSource(file.path, cwd);

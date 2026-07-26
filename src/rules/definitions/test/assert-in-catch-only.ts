@@ -11,7 +11,7 @@ export const assertInCatchOnlyRule: RuleDefinition = {
   principle: 'If no exception occurs, the test silently passes without verifying anything',
   applicable_to: ['is_test', 'is_spec'],
 
-  async run(file, config, cwd) {
+  async run(file, _config, cwd) {
     if (!file.path.endsWith('.spec.ts') && !file.path.endsWith('.test.ts')) return [];
 
     const source = await readSource(file.path, cwd);

@@ -15,7 +15,7 @@ export const mutatingArrayMethodRule: RuleDefinition = {
   principle: 'Immutable operations prevent accidental state mutation',
   applicable_to: ['is_typescript'],
 
-  async run(file, config, cwd) {
+  async run(file, _config, cwd) {
     if (!file.path.endsWith('.ts') || file.path.endsWith('.spec.ts') || file.path.endsWith('.test.ts')) return [];
 
     const source = await readSource(file.path, cwd);

@@ -15,7 +15,7 @@ export const missingRefresherRule: RuleDefinition = {
   principle: 'Pull-to-refresh is a mobile UX standard — lists from APIs should support it',
   applicable_to: ['is_template'],
 
-  async run(file, config, cwd) {
+  async run(file, _config, cwd) {
     if (!file.path.endsWith('.html')) return [];
     if (!file.path.includes('.page.') && !file.path.includes('/pages/')) return [];
 
