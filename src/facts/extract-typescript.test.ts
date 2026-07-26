@@ -268,6 +268,15 @@ describe('facts/extract-typescript refs', () => {
     ]);
   });
 
+  // `prop` names the first hop from the root, so where the chain ends is not
+  // recoverable from it. A rule that treats a pipeline differently from a reach
+  // through strangers has to be able to see that ending.
+  it('carries the property the chain terminates in', async () => {
+    const store = await extract(`function run(stream: Stream) {\n  return stream.state.value.pipe();\n}\n`);
+
+    expect(store.refs).toMatchObject([{ root: 'stream', prop: 'state', terminal: 'pipe', depth: 3 }]);
+  });
+
   it('restarts the subject after an index without losing what follows it', async () => {
     const store = await extract(
       `function pick(orders: Order[], index: Index) {\n  return orders[index.value].name;\n}\n`,

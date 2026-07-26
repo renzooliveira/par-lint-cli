@@ -61,6 +61,8 @@ export interface RefFact {
   root: string;
   /** First property reached from the root. */
   prop: string;
+  /** Last property the chain reaches. Equal to `prop` when the chain is one hop. */
+  terminal: string;
   /** Property hops from the root. A call resets it: a new call yields a new subject. */
   depth: number;
   line: number;

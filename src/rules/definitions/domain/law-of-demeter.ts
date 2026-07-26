@@ -33,6 +33,13 @@ const AMBIENT_ROOTS = new Set([
   'navigator',
 ]);
 
+/**
+ * Operators that configure a pipeline instead of reaching through it. A chain
+ * ending in one of them reads as one subject being set up — the dots are the
+ * pipeline's own shape, not a walk through strangers.
+ */
+const FLUENT_TERMINALS = new Set(['pipe', 'subscribe', 'then', 'catch', 'finally']);
+
 export const lawOfDemeterRule: FactRule = {
   id: 'domain/law-of-demeter',
   version: '2.0.0',
@@ -48,9 +55,12 @@ export const lawOfDemeterRule: FactRule = {
   evaluate({ store, file }) {
     if (file.tags.includes('is_test')) return { findings: [], abstentions: [] };
 
-    const deep = store.refs.filter(
-      (ref) => ref.depth >= MIN_CHAIN_DEPTH && !SELF_ROOTS.has(ref.root) && !AMBIENT_ROOTS.has(ref.root),
-    );
+    const deep = store.refs.filter((ref) => (
+      ref.depth >= MIN_CHAIN_DEPTH
+      && !SELF_ROOTS.has(ref.root)
+      && !AMBIENT_ROOTS.has(ref.root)
+      && !FLUENT_TERMINALS.has(ref.terminal)
+    ));
 
     const findings = deep.map((ref) => createFinding({
       rule_id: 'domain/law-of-demeter',

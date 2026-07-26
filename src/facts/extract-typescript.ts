@@ -213,11 +213,15 @@ function rootOf(node: AstNode): string | null {
 function toRefFact(node: AstNode, functionId: string | null, consumed: Set<string>): RefFact | null {
   let current = node;
   let prop = '';
+  let terminal = '';
   let depth = 0;
 
   while (kindOf(current) === MEMBER_KIND) {
     consumed.add(rangeKey(current));
     prop = current.field('property')?.text() ?? prop;
+    // Folding runs from the outside in, so the first property read is the one
+    // the chain ends in.
+    if (depth === 0) terminal = prop;
     depth += 1;
 
     const object = current.field('object');
@@ -232,6 +236,7 @@ function toRefFact(node: AstNode, functionId: string | null, consumed: Set<strin
     functionId,
     root,
     prop,
+    terminal,
     depth,
     line: node.range().start.line + 1,
   };

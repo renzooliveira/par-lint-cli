@@ -89,6 +89,17 @@ describe('domain/law-of-demeter', () => {
     expect(findings).toHaveLength(0);
   });
 
+  // Version 1.0 excluded chains ending in a fluent operator: subscribing to a
+  // stream or chaining a promise is one subject being configured, not a reach
+  // through strangers.
+  it('ignores a chain that terminates in a fluent operator', async () => {
+    const { findings } = await evaluateSource(
+      `export function run(stream: any) {\n  return stream.state.value.pipe();\n}\n`,
+    );
+
+    expect(findings).toHaveLength(0);
+  });
+
   it('stays out of test files', async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'law-of-demeter-'));
     await writeFile(

@@ -15,10 +15,10 @@ const STORE: FactStore = {
   classes: [{ id: 'c0', name: 'Cart', line: 1, methodCount: 2, fieldCount: 1 }],
   fields: [{ classId: 'c0', name: 'items', typeText: 'Item[]', line: 2 }],
   refs: [
-    { functionId: 'f0', root: 'this', prop: 'items', depth: 1, line: 5 },
-    { functionId: 'f0', root: 'order', prop: 'lines', depth: 1, line: 6 },
-    { functionId: 'f0', root: 'order', prop: 'total', depth: 1, line: 7 },
-    { functionId: null, root: 'console', prop: 'log', depth: 1, line: 13 },
+    { functionId: 'f0', root: 'this', prop: 'items', terminal: 'items', depth: 1, line: 5 },
+    { functionId: 'f0', root: 'order', prop: 'lines', terminal: 'lines', depth: 1, line: 6 },
+    { functionId: 'f0', root: 'order', prop: 'total', terminal: 'total', depth: 1, line: 7 },
+    { functionId: null, root: 'console', prop: 'log', terminal: 'log', depth: 1, line: 13 },
   ],
   extract_ms: 0,
 };
