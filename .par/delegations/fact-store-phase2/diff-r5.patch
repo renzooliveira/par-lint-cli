@@ -1,0 +1,100 @@
+diff --git a/fixtures/valid/hygiene/inline-type-import.service.ts b/fixtures/valid/hygiene/inline-type-import.service.ts
+new file mode 100644
+index 0000000..25c5792
+--- /dev/null
++++ b/fixtures/valid/hygiene/inline-type-import.service.ts
+@@ -0,0 +1,8 @@
++import { Injectable, type Provider } from '@angular/core';
++
++@Injectable()
++export class InlineTypeImportService {
++  provider(): Provider {
++    return { provide: InlineTypeImportService, useClass: InlineTypeImportService };
++  }
++}
+diff --git a/fixtures/valid/hygiene/multiline-return.service.ts b/fixtures/valid/hygiene/multiline-return.service.ts
+new file mode 100644
+index 0000000..bb8421a
+--- /dev/null
++++ b/fixtures/valid/hygiene/multiline-return.service.ts
+@@ -0,0 +1,12 @@
++export class MultilineReturnService {
++  allows(byRule: boolean, byCategory: boolean, bySeverity: boolean) {
++    return byRule
++      && byCategory
++      && bySeverity;
++  }
++
++  denies(byRule: boolean, byCategory: boolean) {
++    return byRule
++      || byCategory;
++  }
++}
+diff --git a/src/rules/definitions/hygiene/dead-code-after-return.test.ts b/src/rules/definitions/hygiene/dead-code-after-return.test.ts
+index 8ba024e..78cbec6 100644
+--- a/src/rules/definitions/hygiene/dead-code-after-return.test.ts
++++ b/src/rules/definitions/hygiene/dead-code-after-return.test.ts
+@@ -22,4 +22,13 @@ describe('hygiene/dead-code-after-return', () => {
+ 
+     expect(findings).toHaveLength(0);
+   });
++
++  // A return whose expression continues on the next line is one statement read
++  // as two, and the boolean operator that continues it is the seam.
++  it('passes a return whose expression continues with a boolean operator', async () => {
++    const file = categorizeFile('valid/hygiene/multiline-return.service.ts');
++    const findings = await deadCodeAfterReturnRule.run(file, config, FIXTURES);
++
++    expect(findings).toHaveLength(0);
++  });
+ });
+diff --git a/src/rules/definitions/hygiene/dead-code-after-return.ts b/src/rules/definitions/hygiene/dead-code-after-return.ts
+index 374e687..c0c31e2 100644
+--- a/src/rules/definitions/hygiene/dead-code-after-return.ts
++++ b/src/rules/definitions/hygiene/dead-code-after-return.ts
+@@ -5,7 +5,9 @@ import { createFinding } from '../../../engine/finding.js';
+ const TERMINATOR_RE = /^\s*(return\b|throw\b|break\s*;|continue\s*;)/;
+ const BRACE_CLOSE_RE = /^\s*\}/;
+ const CASE_LABEL_RE = /^\s*(case\s+|default\s*:)/;
+-const CONTINUATION_RE = /^\s*[.)`,]|^\s*\.\w/;
++// A line opening with an operator continues the expression above it, so it is
++// the same statement as the return — not code the return made unreachable.
++const CONTINUATION_RE = /^\s*[.)`,&|]|^\s*\.\w/;
+ 
+ export const deadCodeAfterReturnRule: RuleDefinition = {
+   id: 'hygiene/dead-code-after-return',
+diff --git a/src/rules/definitions/hygiene/unused-import.test.ts b/src/rules/definitions/hygiene/unused-import.test.ts
+index a5cdae0..cad95d8 100644
+--- a/src/rules/definitions/hygiene/unused-import.test.ts
++++ b/src/rules/definitions/hygiene/unused-import.test.ts
+@@ -22,4 +22,13 @@ describe('hygiene/unused-import', () => {
+ 
+     expect(findings).toHaveLength(0);
+   });
++
++  // `type` is a modifier on the import, not part of the name being imported —
++  // carrying it into the identifier makes every usage of that name invisible.
++  it('passes an import whose type modifier is inline', async () => {
++    const file = categorizeFile('valid/hygiene/inline-type-import.service.ts');
++    const findings = await unusedImportRule.run(file, config, FIXTURES);
++
++    expect(findings).toHaveLength(0);
++  });
+ });
+diff --git a/src/rules/definitions/hygiene/unused-import.ts b/src/rules/definitions/hygiene/unused-import.ts
+index 3340e93..ff93324 100644
+--- a/src/rules/definitions/hygiene/unused-import.ts
++++ b/src/rules/definitions/hygiene/unused-import.ts
+@@ -27,7 +27,11 @@ export const unusedImportRule: RuleDefinition = {
+       const match = IMPORT_RE.exec(lines[i]!);
+       if (!match) continue;
+ 
+-      const identifiers = match[1]!.split(',').map(s => s.trim().split(/\s+as\s+/).pop()!.trim()).filter(Boolean);
++      // `type` modifies the import; the name being imported is what follows it,
++      // and it is that name the file uses.
++      const identifiers = match[1]!.split(',')
++        .map(s => s.trim().replace(/^type\s+/, '').split(/\s+as\s+/).pop()!.trim())
++        .filter(Boolean);
+ 
+       for (const id of identifiers) {
+         const usageRe = new RegExp(`\\b${id}\\b`);

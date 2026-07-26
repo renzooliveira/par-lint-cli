@@ -1,0 +1,1243 @@
+diff --git a/.par/architecture/roadmap.md b/.par/architecture/roadmap.md
+index 9390160..4ff2835 100644
+--- a/.par/architecture/roadmap.md
++++ b/.par/architecture/roadmap.md
+@@ -197,7 +197,7 @@ store**, sobre o qual as regras são consultas puras.
+ | # | Item | Resolve | Esforço |
+ |---|---|---|---|
+ | 4.1 | ~~Fact store sobre `@ast-grep/napi`, reaproveitando `rootCache` — tabelas `functions`, `refs`, `params`, `classes`~~ **entregue** | D2 | L |
+-| 4.2 | Contrato `evaluate(q: FactQuery, opts) → { findings, abstentions }` + tiers de evidência | D1, D5 | M |
++| 4.2 | ~~Contrato `evaluate(ctx) → { findings, abstentions }` + tiers de evidência~~ **entregue** | D1, D5 | M |
+ | 4.3 | Migrar as 12 regras `domain/` para o novo contrato, com os testes atuais como rede | D3 | L |
+ | 4.4 | Mover exceções de calibração (`SKIP_OBJECTS`, `SKIP_FILE_RE`) para configuração | D4 | M |
+ | 4.5 | DSL declarativa sobre fatos (`select`/`where`/`group_by`/`having`) — sucessora do modo `regex` do YAML | — | L |
+@@ -220,6 +220,20 @@ números que as fases seguintes serão julgadas. A leitura foi refeita depois do
+ corrigiu a dobra de cadeia: o salto sobre os 5.505 iniciais mistura acessos recuperados com os fatos
+ do próprio código acrescentado pelos consertos, e não é atribuível a uma causa só.
+ 
++**Item 4.2 entregue (2026-07-26).** `src/facts/rule.ts` traz `FactRule` e `Abstention`; o
++`RuleRunner` executa as fact rules **fora do cache de arquivo** — ele guarda só findings, e uma
++abstenção perdida num cache hit faria o output depender de o cache estar quente. As abstenções
++chegam ao `Report` e ao `claude-context` num bloco próprio, contado à parte dos achados.
++
++Duas regras migradas, e a comparação antes/depois mostra o que a regex custava:
++`law-of-demeter` caiu de 6 para 5 achados (sai o `"2.1.0.json"` de `sarif.ts:74`, uma string de
++versão lida como cadeia) e `primitive-obsession` de 3 para 2 — mas **os dois que saíram eram falsos
++positivos** (um parâmetro tipado com objeto em `init.ts:86`, cujas palavras primitivas foram
++contadas; e `dfs()` em `dependency-cruiser.ts`, com 1 primitivo real e não 4), enquanto um achado
++novo e real apareceu em `checkLayerViolation` (`dependency-cruiser.ts:126`), de assinatura
++multilinha — o D3 que a regex nunca alcançou. `confidence` subiu de 0,6 para 0,9 nas duas, derivada
++da `evidence_class` declarada.
++
+ ---
+ 
+ ## Eixo 5 — Cobertura multi-linguagem (gated por spike)
+diff --git a/.par/features/fact-store/README.md b/.par/features/fact-store/README.md
+index 8e7f397..fcac5d9 100644
+--- a/.par/features/fact-store/README.md
++++ b/.par/features/fact-store/README.md
+@@ -189,6 +189,30 @@ e conscientemente não corrigidos, porque nenhuma regra da fase 2 depende deles:
+ **DoD:** duas regras piloto (`primitive-obsession`, `law-of-demeter`) migradas e verdes; achados
+ saem com confiança variável; abstenções aparecem no output.
+ 
++**Entregue em 2026-07-26.** `src/facts/rule.ts` (`FactRule`, `Abstention`, `FactRuleContext`),
++execução no `RuleRunner`, bloco de abstenções no `claude-context` e as duas regras piloto sobre
++fatos. 743 testes verdes.
++
++Decisões que o código obrigou a fechar:
++
++- **`evaluate(ctx)` recebe store e query juntos**, não `evaluate(q, opts)` como o rascunho acima.
++  A `FactQuery` resolve **por id** e não enumera nada; uma regra precisa varrer todas as funções
++  (`primitive-obsession`) ou todos os refs (`law-of-demeter`). Inflar a query com métodos de
++  enumeração só duplicaria as tabelas que o store já expõe.
++- **Fact rules rodam fora do cache de arquivo.** O `FileCache` guarda apenas `Finding[]`, então uma
++  regra pulada num cache hit perderia suas abstenções e o output passaria a depender de o cache
++  estar quente — variação que não é propriedade do código lido.
++- **`law-of-demeter` declara `abstains_on: []`.** Com a profundidade contada e a cadeia dobrada no
++  extrator, não sobra caso em que ela não possa decidir. A abstenção honesta que lhe falta depende
++  da dívida do item 2 acima: enquanto um acesso sem sujeito nomeável for descartado em vez de virar
++  ref sem raiz, a regra não recebe o sinal de que existe algo que ela não pôde julgar.
++
++**Efeito medido da migração** (`src/`, sem cache): `law-of-demeter` 6 → 5 achados,
++`primitive-obsession` 3 → 2, `confidence` 0,6 → 0,9 nas duas. Os três achados que sumiram eram
++falsos positivos da regex — uma string de versão lida como cadeia, um parâmetro tipado com objeto
++cujas palavras primitivas foram contadas, e uma assinatura com um único primitivo real. Um achado
++novo apareceu: `checkLayerViolation`, de assinatura multilinha, que a leitura por linha nunca viu.
++
+ ### Fase 3 — Migração de `domain/` (4.3 + 4.4)
+ 
+ - As 12 regras na ordem da tabela acima
+diff --git a/src/cli/commands/ci.ts b/src/cli/commands/ci.ts
+index 4c67bec..0860080 100644
+--- a/src/cli/commands/ci.ts
++++ b/src/cli/commands/ci.ts
+@@ -12,7 +12,7 @@ import { applySuppressions } from '../../engine/suppression.js';
+ import { loadBaseline, filterByBaseline } from '../../engine/baseline.js';
+ import { formatSarif } from '../formatters/sarif.js';
+ import { formatJson } from '../formatters/json.js';
+-import { ALL_RULES } from '../../rules/registry.js';
++import { ALL_RULES, ALL_FACT_RULES } from '../../rules/registry.js';
+ import { loadCustomRules } from '../../engine/plugin-loader.js';
+ import { loadBuiltinYamlRules } from '../../engine/yaml-loader.js';
+ 
+@@ -69,6 +69,7 @@ export const ciCommand = new Command('ci')
+       const categorized = categorizeFiles(files);
+       const runner = new RuleRunner();
+       runner.registerMany(ALL_RULES);
++      runner.registerFactRules(ALL_FACT_RULES);
+ 
+       const builtinYaml = await loadBuiltinYamlRules();
+       runner.registerMany(builtinYaml);
+diff --git a/src/cli/commands/review.ts b/src/cli/commands/review.ts
+index 809b737..c3ad848 100644
+--- a/src/cli/commands/review.ts
++++ b/src/cli/commands/review.ts
+@@ -15,7 +15,7 @@ import { formatConsole } from '../formatters/console.js';
+ import { formatSarif } from '../formatters/sarif.js';
+ import { formatMarkdown } from '../formatters/markdown.js';
+ import { formatClaudeContext } from '../formatters/claude-context.js';
+-import { ALL_RULES } from '../../rules/registry.js';
++import { ALL_RULES, ALL_FACT_RULES } from '../../rules/registry.js';
+ import { loadCustomRules } from '../../engine/plugin-loader.js';
+ import { loadYamlRules, loadBuiltinYamlRules } from '../../engine/yaml-loader.js';
+ import { globby } from 'globby';
+@@ -80,6 +80,7 @@ export const reviewCommand = new Command('review')
+       spinner.text = 'Running rules...';
+       const runner = new RuleRunner();
+       runner.registerMany(ALL_RULES);
++      runner.registerFactRules(ALL_FACT_RULES);
+ 
+       const builtinYaml = await loadBuiltinYamlRules();
+       runner.registerMany(builtinYaml);
+diff --git a/src/cli/commands/watch.ts b/src/cli/commands/watch.ts
+index 252243e..a5ef11c 100644
+--- a/src/cli/commands/watch.ts
++++ b/src/cli/commands/watch.ts
+@@ -6,7 +6,7 @@ import { loadConfig } from '../../config/loader.js';
+ import { categorizeFiles } from '../../discovery/categorizer.js';
+ import { RuleRunner } from '../../engine/runner.js';
+ import { formatConsole } from '../formatters/console.js';
+-import { ALL_RULES } from '../../rules/registry.js';
++import { ALL_RULES, ALL_FACT_RULES } from '../../rules/registry.js';
+ import { loadCustomRules } from '../../engine/plugin-loader.js';
+ import { loadBuiltinYamlRules } from '../../engine/yaml-loader.js';
+ 
+@@ -53,6 +53,7 @@ export const watchCommand = new Command('watch')
+ 
+     const runner = new RuleRunner();
+     runner.registerMany(ALL_RULES);
++    runner.registerFactRules(ALL_FACT_RULES);
+ 
+     const builtinYaml = await loadBuiltinYamlRules();
+     runner.registerMany(builtinYaml);
+diff --git a/src/cli/formatters/claude-context.test.ts b/src/cli/formatters/claude-context.test.ts
+index 2063164..e15dce5 100644
+--- a/src/cli/formatters/claude-context.test.ts
++++ b/src/cli/formatters/claude-context.test.ts
+@@ -18,8 +18,9 @@ function makeReport(findings: Report['findings'], root = '/tmp'): Report {
+     par_lint_version: '0.1.0',
+     timestamp: '2026-04-26T00:00:00Z',
+     project: { name: 'test', root, git_sha: '', git_branch: '' },
+-    summary: { total_findings: findings.length, by_severity: {}, by_category: {}, by_confidence_band: {}, by_status: {} },
++    summary: { total_findings: findings.length, total_abstentions: 0, by_severity: {}, by_category: {}, by_confidence_band: {}, by_status: {} },
+     findings,
++    abstentions: [],
+     diff: { new_findings: [], resolved_findings: [], persistent_findings: [], stale_findings: [] },
+     performance: { total_duration_ms: 100, by_tool: {}, cache_hit_rate: 0, files_analyzed: 5 },
+   };
+@@ -51,6 +52,62 @@ describe('formatClaudeContext', () => {
+     });
+   });
+ 
++  // An abstention is not a finding: the rule looked and could not decide. Mixing
++  // the two would make a reader count a declared doubt as a detected problem.
++  it('reports abstentions in their own block, counted apart from issues', async () => {
++    const finding = createFinding({
++      rule_id: 'domain/primitive-obsession',
++      file: 'src/user.service.ts',
++      line: 10,
++      severity: 'info',
++      message: '4 primitive parameters',
++      source_principle: 'test',
++      category: 'domain',
++    });
++
++    const report = makeReport([finding]);
++    report.abstentions = [
++      {
++        rule_id: 'domain/primitive-obsession',
++        file: 'src/legacy.ts',
++        reason: 'unannotated_params',
++        detail: 'handle',
++      },
++    ];
++    report.summary.total_abstentions = 1;
++
++    const output = JSON.parse(await formatClaudeContext(report));
++
++    expect(output.abstentions).toEqual([
++      {
++        rule: 'domain/primitive-obsession',
++        file: 'src/legacy.ts',
++        reason: 'unannotated_params',
++        detail: 'handle',
++      },
++    ]);
++    expect(output.scan.abstentions).toBe(1);
++    expect(output.scan.issues).toBe(1);
++  });
++
++  // The format is read by a model, where every unused key costs tokens.
++  it('omits the abstentions block when no rule abstained', async () => {
++    const finding = createFinding({
++      rule_id: 'domain/law-of-demeter',
++      file: 'src/order.service.ts',
++      line: 3,
++      severity: 'info',
++      message: 'deep chain',
++      source_principle: 'test',
++      category: 'domain',
++    });
++
++    const output = JSON.parse(await formatClaudeContext(makeReport([finding])));
++
++    expect(output.abstentions).toBeUndefined();
++    expect(output.scan.abstentions).toBeUndefined();
++  });
++
+   it('maps findings to compact issues with sequential IDs', async () => {
+     const f1 = createFinding({
+       rule_id: 'rxjs/nested-subscribe',
+diff --git a/src/cli/formatters/claude-context.ts b/src/cli/formatters/claude-context.ts
+index cf8bdc4..475a7b7 100644
+--- a/src/cli/formatters/claude-context.ts
++++ b/src/cli/formatters/claude-context.ts
+@@ -42,9 +42,18 @@ interface ClaudeContextGroupedIssue {
+   occurrences: ClaudeContextOccurrence[];
+ }
+ 
++interface ClaudeContextAbstention {
++  rule: string;
++  file: string;
++  reason: string;
++  detail?: string;
++}
++
+ interface ClaudeContextScan {
+   files: number;
+   issues: number;
++  /** Absent when no rule abstained — an unused key costs tokens in a prompt. */
++  abstentions?: number;
+   rules_v: string;
+   by_category: Record<string, number>;
+   by_severity: Record<string, number>;
+@@ -60,6 +69,8 @@ interface ClaudeContextScan {
+ interface ClaudeContextOutput {
+   scan: ClaudeContextScan;
+   issues: (ClaudeContextIssue | ClaudeContextGroupedIssue)[];
++  /** What a rule declined to judge, kept out of the issue list on purpose. */
++  abstentions?: ClaudeContextAbstention[];
+ }
+ 
+ export interface ClaudeContextOptions {
+@@ -235,5 +246,15 @@ export async function formatClaudeContext(report: Report, options?: ClaudeContex
+     issues,
+   };
+ 
++  if (report.abstentions.length > 0) {
++    scan.abstentions = report.abstentions.length;
++    output.abstentions = report.abstentions.map((abstention) => ({
++      rule: abstention.rule_id,
++      file: abstention.file,
++      reason: abstention.reason,
++      ...(abstention.detail === undefined ? {} : { detail: abstention.detail }),
++    }));
++  }
++
+   return JSON.stringify(output);
+ }
+diff --git a/src/cli/formatters/markdown.test.ts b/src/cli/formatters/markdown.test.ts
+index 8de0a08..00d3d61 100644
+--- a/src/cli/formatters/markdown.test.ts
++++ b/src/cli/formatters/markdown.test.ts
+@@ -10,8 +10,9 @@ function makeReport(findings: Report['findings']): Report {
+     par_lint_version: '0.1.0',
+     timestamp: '2026-04-26T00:00:00Z',
+     project: { name: 'test-project', root: '/tmp', git_sha: '', git_branch: '' },
+-    summary: { total_findings: findings.length, by_severity: {}, by_category: {}, by_confidence_band: {}, by_status: {} },
++    summary: { total_findings: findings.length, total_abstentions: 0, by_severity: {}, by_category: {}, by_confidence_band: {}, by_status: {} },
+     findings,
++    abstentions: [],
+     diff: { new_findings: [], resolved_findings: [], persistent_findings: [], stale_findings: [] },
+     performance: { total_duration_ms: 100, by_tool: {}, cache_hit_rate: 0, files_analyzed: 5 },
+   };
+diff --git a/src/cli/formatters/sarif.test.ts b/src/cli/formatters/sarif.test.ts
+index 2dfa5dd..656deb5 100644
+--- a/src/cli/formatters/sarif.test.ts
++++ b/src/cli/formatters/sarif.test.ts
+@@ -10,8 +10,9 @@ function makeReport(findings: Report['findings']): Report {
+     par_lint_version: '0.1.0',
+     timestamp: '2026-04-26T00:00:00Z',
+     project: { name: 'test', root: '/tmp', git_sha: '', git_branch: '' },
+-    summary: { total_findings: findings.length, by_severity: {}, by_category: {}, by_confidence_band: {}, by_status: {} },
++    summary: { total_findings: findings.length, total_abstentions: 0, by_severity: {}, by_category: {}, by_confidence_band: {}, by_status: {} },
+     findings,
++    abstentions: [],
+     diff: { new_findings: [], resolved_findings: [], persistent_findings: [], stale_findings: [] },
+     performance: { total_duration_ms: 100, by_tool: {}, cache_hit_rate: 0, files_analyzed: 1 },
+   };
+diff --git a/src/engine/runner.test.ts b/src/engine/runner.test.ts
+index c9ffcbb..6537a34 100644
+--- a/src/engine/runner.test.ts
++++ b/src/engine/runner.test.ts
+@@ -1,9 +1,11 @@
+-import { describe, it, expect } from 'vitest';
++import { describe, it, expect, afterEach } from 'vitest';
+ import { createHash } from 'node:crypto';
+ import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+ import { tmpdir } from 'node:os';
+ import path from 'node:path';
+ import { RuleRunner, type RuleDefinition } from './runner.js';
++import type { FactRule } from '../facts/rule.js';
++import { clearFactStoreCache } from '../facts/store.js';
+ import { parLintConfigSchema } from '../config/schema.js';
+ import type { CategorizedFile } from '../discovery/categorizer.js';
+ import { createFinding } from './finding.js';
+@@ -270,6 +272,109 @@ describe('RuleRunner.runAll cross-file rules', () => {
+   });
+ });
+ 
++describe('RuleRunner.runAll fact rules', () => {
++  const dirs: string[] = [];
++
++  afterEach(async () => {
++    clearFactStoreCache();
++    await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
++  });
++
++  async function makeProject(): Promise<string> {
++    const dir = await mkdtemp(path.join(tmpdir(), 'par-lint-fact-rule-'));
++    await writeFile(path.join(dir, 'sample.ts'), `export function f(a: string) {\n  return a;\n}\n`, 'utf-8');
++    dirs.push(dir);
++    return dir;
++  }
++
++  function makeFactRule(): { rule: FactRule; calls: () => number } {
++    let calls = 0;
++    const rule: FactRule = {
++      id: 'test/fact',
++      version: '1.0.0',
++      category: 'test',
++      severity: 'warning',
++      evidence_class: 'structural',
++      principle: 'test',
++      applicable_to: [],
++      abstains_on: ['nothing_to_say'],
++      evaluate({ store, file }) {
++        calls++;
++        return {
++          findings: store.functions.map((fn) => createFinding({
++            rule_id: 'test/fact',
++            file: file.path,
++            line: fn.line,
++            severity: 'warning',
++            evidence_class: 'structural',
++            message: `${fn.name} seen`,
++            source_principle: 'test',
++            category: 'test',
++          })),
++          abstentions: [{ rule_id: 'test/fact', file: file.path, reason: 'nothing_to_say' }],
++        };
++      },
++    };
++    return { rule, calls: () => calls };
++  }
++
++  it('carries fact rule findings and abstentions into the report', async () => {
++    const cwd = await makeProject();
++    const runner = new RuleRunner();
++    const fact = makeFactRule();
++    runner.registerFactRules([fact.rule]);
++
++    const config = parLintConfigSchema.parse({ project: { name: 'test' } });
++    const file: CategorizedFile = { path: 'sample.ts', tags: [] };
++
++    const report = await runner.runAll([file], config, cwd);
++
++    expect(report.findings.map((f) => f.rule_id)).toEqual(['test/fact']);
++    expect(report.findings[0]!.confidence).toBe(0.9);
++    expect(report.abstentions).toEqual([
++      { rule_id: 'test/fact', file: 'sample.ts', reason: 'nothing_to_say' },
++    ]);
++    expect(report.summary.total_abstentions).toBe(1);
++  });
++
++  // The file cache stores findings alone, so a fact rule skipped on a cache hit
++  // would report no abstention at all — and the output would then depend on
++  // whether the cache was warm, which is not a property of the code being read.
++  it('re-runs on a cache hit so an abstention never depends on the cache', async () => {
++    const cwd = await makeProject();
++    const runner = new RuleRunner();
++    const fact = makeFactRule();
++    runner.registerFactRules([fact.rule]);
++
++    const config = parLintConfigSchema.parse({ project: { name: 'test' } });
++    const file: CategorizedFile = { path: 'sample.ts', tags: [] };
++    const cache = new FileCache(path.join(cwd, 'cache.json'));
++    const hashFn = async () => 'fixed-hash';
++
++    await runner.runAll([file], config, cwd, { cache, hashFn });
++    const second = await runner.runAll([file], config, cwd, { cache, hashFn });
++
++    expect(fact.calls()).toBe(2);
++    expect(second.findings.map((f) => f.rule_id)).toEqual(['test/fact']);
++    expect(second.abstentions).toHaveLength(1);
++  });
++
++  it('skips a fact rule the file tags do not match', async () => {
++    const cwd = await makeProject();
++    const runner = new RuleRunner();
++    const fact = makeFactRule();
++    runner.registerFactRules([{ ...fact.rule, applicable_to: ['is_scss'] }]);
++
++    const config = parLintConfigSchema.parse({ project: { name: 'test' } });
++    const file: CategorizedFile = { path: 'sample.ts', tags: ['is_typescript'] };
++
++    const report = await runner.runAll([file], config, cwd);
++
++    expect(fact.calls()).toBe(0);
++    expect(report.abstentions).toEqual([]);
++  });
++});
++
+ describe('getRulesVersion', () => {
+   it('keys the cache on the findings schema, not only on the rule set', () => {
+     const runner = new RuleRunner();
+diff --git a/src/engine/runner.ts b/src/engine/runner.ts
+index 2958b51..f9d89d0 100644
+--- a/src/engine/runner.ts
++++ b/src/engine/runner.ts
+@@ -6,6 +6,9 @@ import type { FileCache } from './cache.js';
+ import { randomUUID, createHash } from 'node:crypto';
+ import { clearAstCache } from '../adapters/ast-grep.js';
+ import { FINDINGS_SCHEMA_VERSION } from './finding.js';
++import type { Abstention, FactRule } from '../facts/rule.js';
++import { getFactStore } from '../facts/store.js';
++import { createFactQuery } from '../facts/query.js';
+ 
+ export interface RuleDefinition {
+   id: string;
+@@ -27,11 +30,16 @@ export interface RuleDefinition {
+ 
+ export class RuleRunner {
+   private rules: RuleDefinition[] = [];
++  private factRules: FactRule[] = [];
+ 
+   register(rule: RuleDefinition): void {
+     this.rules.push(rule);
+   }
+ 
++  registerFactRules(rules: FactRule[]): void {
++    this.factRules.push(...rules);
++  }
++
+   registerMany(rules: RuleDefinition[]): void {
+     for (const rule of rules) {
+       this.register(rule);
+@@ -44,13 +52,45 @@ export class RuleRunner {
+   }
+ 
+   getApplicableRules(file: CategorizedFile, config: ParLintConfig): RuleDefinition[] {
+-    return this.rules.filter((rule) => {
+-      const ruleConfig = config.rules[rule.id];
+-      if (ruleConfig && ruleConfig.enabled === false) return false;
++    return this.rules.filter((rule) => isApplicable(rule, file, config));
++  }
+ 
+-      if (rule.applicable_to.length === 0) return true;
+-      return rule.applicable_to.some((tag) => file.tags.includes(tag as CategorizedFile['tags'][number]));
++  /**
++   * Fact rules run on every pass, never through the file cache. The cache holds
++   * findings alone, so a rule skipped on a cache hit would lose its abstentions
++   * — and the output would then say something different about identical code
++   * depending on whether the cache happened to be warm.
++   */
++  private async runFactRules(
++    file: CategorizedFile,
++    config: ParLintConfig,
++    cwd: string,
++  ): Promise<{ findings: Finding[]; abstentions: Abstention[] }> {
++    const applicable = this.factRules.filter((rule) => {
++      if (!isApplicable(rule, file, config)) return false;
++      const exclude = config.rules[rule.id]?.exclude;
++      return !(exclude?.length && matchesAnyGlob(file.path, exclude));
+     });
++
++    if (applicable.length === 0) return { findings: [], abstentions: [] };
++
++    const store = await getFactStore(file.path, cwd);
++    const query = createFactQuery(store);
++    const findings: Finding[] = [];
++    const abstentions: Abstention[] = [];
++
++    for (const rule of applicable) {
++      const result = rule.evaluate({ store, query, file, config });
++      const severity = config.rules[rule.id]?.severity;
++
++      for (const finding of result.findings) {
++        if (severity) finding.severity = severity;
++        findings.push(finding);
++      }
++      abstentions.push(...result.abstentions);
++    }
++
++    return { findings, abstentions };
+   }
+ 
+   async runFile(
+@@ -98,6 +138,7 @@ export class RuleRunner {
+     const startTime = Date.now();
+     const workers = Math.max(1, config.performance.parallel_workers);
+     const allFindings: Finding[] = [];
++    const allAbstentions: Abstention[] = [];
+     let cacheHits = 0;
+     const ruleTimings = options?.profile ? new Map<string, number>() : undefined;
+ 
+@@ -127,9 +168,15 @@ export class RuleRunner {
+ 
+     for (let i = 0; i < files.length; i += workers) {
+       const chunk = files.slice(i, i + workers);
+-      const results = await Promise.all(chunk.map(processFile));
+-      for (const findings of results) {
+-        allFindings.push(...findings);
++      const results = await Promise.all(
++        chunk.map(async (file) => ({
++          findings: await processFile(file),
++          facts: await this.runFactRules(file, config, cwd),
++        })),
++      );
++      for (const { findings, facts } of results) {
++        allFindings.push(...findings, ...facts.findings);
++        allAbstentions.push(...facts.abstentions);
+       }
+     }
+ 
+@@ -137,7 +184,7 @@ export class RuleRunner {
+     const cacheRate = files.length > 0 ? cacheHits / files.length : 0;
+     const byRule = ruleTimings ? Object.fromEntries(ruleTimings) : {};
+ 
+-    return buildReport(allFindings, config, cwd, duration, files.length, cacheRate, byRule);
++    return buildReport(allFindings, allAbstentions, config, cwd, duration, files.length, cacheRate, byRule);
+   }
+ 
+   get registeredRules(): RuleDefinition[] {
+@@ -145,8 +192,21 @@ export class RuleRunner {
+   }
+ }
+ 
++function isApplicable(
++  rule: { id: string; applicable_to: string[] },
++  file: CategorizedFile,
++  config: ParLintConfig,
++): boolean {
++  const ruleConfig = config.rules[rule.id];
++  if (ruleConfig && ruleConfig.enabled === false) return false;
++
++  if (rule.applicable_to.length === 0) return true;
++  return rule.applicable_to.some((tag) => file.tags.includes(tag as CategorizedFile['tags'][number]));
++}
++
+ function buildReport(
+   findings: Finding[],
++  abstentions: Abstention[],
+   config: ParLintConfig,
+   cwd: string,
+   durationMs: number,
+@@ -156,6 +216,7 @@ function buildReport(
+ ): Report {
+   const summary: ReportSummary = {
+     total_findings: findings.length,
++    total_abstentions: abstentions.length,
+     by_severity: countBy(findings, (f) => f.severity),
+     by_category: countBy(findings, (f) => f.category),
+     by_confidence_band: countBy(findings, (f) => f.confidence_band),
+@@ -189,6 +250,7 @@ function buildReport(
+     },
+     summary,
+     findings,
++    abstentions,
+     diff,
+     performance,
+   };
+diff --git a/src/facts/rule.ts b/src/facts/rule.ts
+new file mode 100644
+index 0000000..6a5f376
+--- /dev/null
++++ b/src/facts/rule.ts
+@@ -0,0 +1,50 @@
++import type { CategorizedFile } from '../discovery/categorizer.js';
++import type { ParLintConfig } from '../types/config.js';
++import type { EvidenceClass, Finding, Severity } from '../types/finding.js';
++import type { FactQuery } from './query.js';
++import type { FactStore } from './schema.js';
++
++/**
++ * What a rule says when it cannot decide. Silence and "nothing found" look the
++ * same in a findings list, and a reader has no way to tell one from the other —
++ * an abstention is the rule stating which target it declined to judge and why.
++ */
++export interface Abstention {
++  rule_id: string;
++  file: string;
++  /** Must be one of the reasons the rule declares in `abstains_on`. */
++  reason: string;
++  detail?: string;
++}
++
++/**
++ * The store answers "what is in this file" by scanning a table; the query
++ * answers "what belongs to this id" by index. A rule needs both — enumerating
++ * every function is a scan, and reaching that function's params is a lookup.
++ */
++export interface FactRuleContext {
++  store: FactStore;
++  query: FactQuery;
++  file: CategorizedFile;
++  config: ParLintConfig;
++}
++
++export interface FactRuleResult {
++  findings: Finding[];
++  abstentions: Abstention[];
++}
++
++export interface FactRule {
++  id: string;
++  version: string;
++  category: string;
++  severity: Severity;
++  /** Confidence is derived from this, never written by the rule. */
++  evidence_class: EvidenceClass;
++  principle: string;
++  applicable_to: string[];
++  /** The closed vocabulary of reasons this rule may abstain with. */
++  abstains_on: string[];
++  /** Synchronous on purpose: the file was already read to build the store. */
++  evaluate(ctx: FactRuleContext): FactRuleResult;
++}
+diff --git a/src/integration.test.ts b/src/integration.test.ts
+index 94db2a3..804630e 100644
+--- a/src/integration.test.ts
++++ b/src/integration.test.ts
+@@ -1,6 +1,6 @@
+ import { describe, it, expect } from 'vitest';
+ import { RuleRunner } from './engine/runner.js';
+-import { ALL_RULES } from './rules/registry.js';
++import { ALL_RULES, ALL_FACT_RULES } from './rules/registry.js';
+ import { categorizeFiles } from './discovery/categorizer.js';
+ import { parLintConfigSchema } from './config/schema.js';
+ import { reconcileFindings } from './engine/state.js';
+@@ -13,10 +13,13 @@ const FIXTURES = path.resolve(import.meta.dirname, '../fixtures');
+ const config = parLintConfigSchema.parse({ project: { name: 'integration-test' } });
+ 
+ describe('integration: full pipeline', () => {
++  // The total is split across two registries: a rule migrated to facts leaves
++  // ALL_RULES for ALL_FACT_RULES, so the sum is what must stay whole.
+   it('registers all rules', () => {
+     const runner = new RuleRunner();
+     runner.registerMany(ALL_RULES);
+-    expect(runner.registeredRules).toHaveLength(148);
++    expect(runner.registeredRules).toHaveLength(146);
++    expect(ALL_FACT_RULES).toHaveLength(2);
+   });
+ 
+   it('runs all rules against violation fixtures and produces findings', async () => {
+diff --git a/src/rules/definitions/domain/law-of-demeter.test.ts b/src/rules/definitions/domain/law-of-demeter.test.ts
+index 65a9392..d17a08c 100644
+--- a/src/rules/definitions/domain/law-of-demeter.test.ts
++++ b/src/rules/definitions/domain/law-of-demeter.test.ts
+@@ -1,25 +1,93 @@
+-import { describe, it, expect } from 'vitest';
++import { describe, it, expect, afterEach } from 'vitest';
++import { mkdtemp, writeFile, rm } from 'node:fs/promises';
++import { tmpdir } from 'node:os';
++import path from 'node:path';
+ import { lawOfDemeterRule } from './law-of-demeter.js';
+ import { categorizeFile } from '../../../discovery/categorizer.js';
+ import { parLintConfigSchema } from '../../../config/schema.js';
+-import path from 'node:path';
++import { getFactStore, clearFactStoreCache } from '../../../facts/store.js';
++import { createFactQuery } from '../../../facts/query.js';
++import type { FactRuleResult } from '../../../facts/rule.js';
+ 
+ const FIXTURES = path.resolve(import.meta.dirname, '../../../../fixtures');
+ const config = parLintConfigSchema.parse({ project: { name: 'test' } });
++const dirs: string[] = [];
++
++async function evaluate(relPath: string, cwd: string): Promise<FactRuleResult> {
++  const store = await getFactStore(relPath, cwd);
++
++  return lawOfDemeterRule.evaluate({
++    store,
++    query: createFactQuery(store),
++    file: categorizeFile(relPath),
++    config,
++  });
++}
++
++async function evaluateSource(source: string): Promise<FactRuleResult> {
++  const dir = await mkdtemp(path.join(tmpdir(), 'law-of-demeter-'));
++  await writeFile(path.join(dir, 'sample.ts'), source, 'utf-8');
++  dirs.push(dir);
++  return evaluate('sample.ts', dir);
++}
+ 
+ describe('domain/law-of-demeter', () => {
++  afterEach(async () => {
++    clearFactStoreCache();
++    await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
++  });
++
+   it('detects deep property chains (3+ dots)', async () => {
+-    const file = categorizeFile('violations/domain/law-of-demeter.service.ts');
+-    const findings = await lawOfDemeterRule.run(file, config, FIXTURES);
++    const { findings } = await evaluate('violations/domain/law-of-demeter.service.ts', FIXTURES);
+ 
+     expect(findings.length).toBeGreaterThanOrEqual(2);
+     expect(findings[0]!.rule_id).toBe('domain/law-of-demeter');
+     expect(findings[0]!.message).toContain('Law of Demeter');
++    expect(findings[0]!.confidence).toBe(0.9);
+   });
+ 
+   it('does not flag shallow chains', async () => {
+-    const file = categorizeFile('valid/domain/no-deep-chain.service.ts');
+-    const findings = await lawOfDemeterRule.run(file, config, FIXTURES);
++    const { findings } = await evaluate('valid/domain/no-deep-chain.service.ts', FIXTURES);
++
++    expect(findings).toHaveLength(0);
++  });
++
++  // Regression for the false positive at src/cli/formatters/sarif.ts:74, where
++  // the regex read the version string "2.1.0.json" as an access chain.
++  it('does not read a dotted string literal as a chain', async () => {
++    const { findings } = await evaluateSource(`export function schema() {\n  return '2.1.0.json';\n}\n`);
++
++    expect(findings).toHaveLength(0);
++  });
++
++  // A call hands back a new subject, so a fluent chain is a sequence of short
++  // reaches, not one deep one. The regex could only see the dots.
++  it('does not flag a fluent chain built from calls', async () => {
++    const { findings } = await evaluateSource(
++      `export function run(q: any) {\n  return q.where().order().take();\n}\n`,
++    );
++
++    expect(findings).toHaveLength(0);
++  });
++
++  it('ignores chains rooted in the receiver or in a global', async () => {
++    const { findings } = await evaluateSource(
++      `export class C {\n  a = { b: { c: 1 } };\n  run() {\n    const own = this.a.b.c;\n    const env = process.env.NODE_ENV.length;\n    return [own, env];\n  }\n}\n`,
++    );
++
++    expect(findings).toHaveLength(0);
++  });
++
++  it('stays out of test files', async () => {
++    const dir = await mkdtemp(path.join(tmpdir(), 'law-of-demeter-'));
++    await writeFile(
++      path.join(dir, 'sample.test.ts'),
++      `export function f(order: any) {\n  return order.customer.address.city;\n}\n`,
++      'utf-8',
++    );
++    dirs.push(dir);
++
++    const { findings } = await evaluate('sample.test.ts', dir);
+ 
+     expect(findings).toHaveLength(0);
+   });
+diff --git a/src/rules/definitions/domain/law-of-demeter.ts b/src/rules/definitions/domain/law-of-demeter.ts
+index 895c780..1bce060 100644
+--- a/src/rules/definitions/domain/law-of-demeter.ts
++++ b/src/rules/definitions/domain/law-of-demeter.ts
+@@ -1,55 +1,73 @@
+-import type { RuleDefinition } from '../../../engine/runner.js';
+-import { readSource } from '../../../adapters/ast-grep.js';
++import type { FactRule } from '../../../facts/rule.js';
+ import { createFinding } from '../../../engine/finding.js';
+ 
+-export const lawOfDemeterRule: RuleDefinition = {
++const MIN_CHAIN_DEPTH = 3;
++
++/** The receiver the store normalizes to: reaching into yourself is not a violation. */
++const SELF_ROOT = 'this';
++
++/**
++ * Roots nobody is expected to delegate through. Reaching into the platform is
++ * not the coupling this rule is about, and flagging it only trains the reader
++ * to ignore the rule.
++ */
++const AMBIENT_ROOTS = new Set([
++  'console',
++  'Math',
++  'Object',
++  'Array',
++  'JSON',
++  'Number',
++  'String',
++  'Date',
++  'Promise',
++  'process',
++  'module',
++  'exports',
++  'window',
++  'document',
++  'navigator',
++]);
++
++export const lawOfDemeterRule: FactRule = {
+   id: 'domain/law-of-demeter',
+-  version: '1.0.0',
++  version: '2.0.0',
+   category: 'domain',
+   severity: 'info',
+-  description: 'Detects deep property chain access (3+ dots) violating Law of Demeter',
++  evidence_class: 'structural',
+   principle: 'Objects should only talk to immediate friends, not strangers',
+   applicable_to: ['is_typescript'],
++  // Depth is counted, not inferred: with the chain folded by the extractor
++  // there is no case where this rule cannot decide.
++  abstains_on: [],
++
++  evaluate({ store, file }) {
++    if (file.tags.includes('is_test')) return { findings: [], abstentions: [] };
++
++    const deep = store.refs.filter(
++      (ref) => ref.depth >= MIN_CHAIN_DEPTH && ref.root !== SELF_ROOT && !AMBIENT_ROOTS.has(ref.root),
++    );
++
++    const findings = deep.map((ref) => createFinding({
++      rule_id: 'domain/law-of-demeter',
++      rule_version: '2.0.0',
++      file: file.path,
++      line: ref.line,
++      severity: 'info',
++      evidence_class: 'structural',
++      message: `Chain of depth ${ref.depth} from "${ref.root}" reaching "${ref.prop}" violates Law of Demeter. Extract intermediate variable or delegate to object.`,
++      source_principle: 'Objects should only talk to immediate friends',
++      category: 'domain',
++      fix_complexity: 'M',
++      evidence_trail: [{
++        tool: 'facts.refs',
++        query: { file: file.path, root: ref.root },
++        result: { line: ref.line, depth: ref.depth, prop: ref.prop },
++        timestamp: new Date().toISOString(),
++        cache_hit: false,
++      }],
++    }));
+ 
+-  async run(file, _config, cwd) {
+-    if (!file.path.endsWith('.ts') || file.path.endsWith('.spec.ts') || file.path.endsWith('.test.ts')) return [];
+-
+-    const source = await readSource(file.path, cwd);
+-    const findings = [];
+-    const lines = source.split('\n');
+-
+-    for (let i = 0; i < lines.length; i++) {
+-      const line = lines[i]!;
+-      if (/^\s*(\/\/|\/\*|\*)/.test(line)) continue;
+-      if (/import\s/.test(line)) continue;
+-
+-      const chains = line.match(/\b\w+(?:\.\w+){3,}/g);
+-      if (!chains) continue;
+-
+-      for (const chain of chains) {
+-        if (/^(this|self|console|Math|Object|Array|JSON|Number|String|Date|Promise|process|module|exports|window|document|navigator)\b/.test(chain)) continue;
+-        if (/\.(pipe|subscribe|then|catch|finally)\b/.test(chain)) continue;
+-
+-        findings.push(createFinding({
+-          rule_id: 'domain/law-of-demeter',
+-          file: file.path,
+-          line: i + 1,
+-          severity: 'info',
+-          message: `Deep chain "${chain}" violates Law of Demeter. Extract intermediate variable or delegate to object.`,
+-          source_principle: 'Objects should only talk to immediate friends',
+-          category: 'domain',
+-          fix_complexity: 'M',
+-          evidence_trail: [{
+-            tool: 'regex.deepChain',
+-            query: { file: file.path },
+-            result: { line: i + 1, chain },
+-            timestamp: new Date().toISOString(),
+-            cache_hit: false,
+-          }],
+-        }));
+-      }
+-    }
+-
+-    return findings;
++    return { findings, abstentions: [] };
+   },
+ };
+diff --git a/src/rules/definitions/domain/primitive-obsession.test.ts b/src/rules/definitions/domain/primitive-obsession.test.ts
+index dc128df..14d10c6 100644
+--- a/src/rules/definitions/domain/primitive-obsession.test.ts
++++ b/src/rules/definitions/domain/primitive-obsession.test.ts
+@@ -1,16 +1,44 @@
+-import { describe, it, expect } from 'vitest';
++import { describe, it, expect, afterEach } from 'vitest';
++import { mkdtemp, writeFile, rm } from 'node:fs/promises';
++import { tmpdir } from 'node:os';
++import path from 'node:path';
+ import { primitiveObsessionRule } from './primitive-obsession.js';
+ import { categorizeFile } from '../../../discovery/categorizer.js';
+ import { parLintConfigSchema } from '../../../config/schema.js';
+-import path from 'node:path';
++import { getFactStore, clearFactStoreCache } from '../../../facts/store.js';
++import { createFactQuery } from '../../../facts/query.js';
++import type { FactRuleResult } from '../../../facts/rule.js';
+ 
+ const FIXTURES = path.resolve(import.meta.dirname, '../../../../fixtures');
++const config = parLintConfigSchema.parse({ project: { name: 'test' } });
++const dirs: string[] = [];
++
++async function evaluate(relPath: string, cwd: string): Promise<FactRuleResult> {
++  const store = await getFactStore(relPath, cwd);
++
++  return primitiveObsessionRule.evaluate({
++    store,
++    query: createFactQuery(store),
++    file: categorizeFile(relPath),
++    config,
++  });
++}
++
++async function evaluateSource(source: string): Promise<FactRuleResult> {
++  const dir = await mkdtemp(path.join(tmpdir(), 'primitive-obsession-'));
++  await writeFile(path.join(dir, 'sample.ts'), source, 'utf-8');
++  dirs.push(dir);
++  return evaluate('sample.ts', dir);
++}
+ 
+ describe('domain/primitive-obsession', () => {
++  afterEach(async () => {
++    clearFactStoreCache();
++    await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
++  });
++
+   it('flags function with 4+ primitive params', async () => {
+-    const config = parLintConfigSchema.parse({ project: { name: 'test' } });
+-    const file = categorizeFile('violations/primitive-obsession.service.ts');
+-    const findings = await primitiveObsessionRule.run(file, config, FIXTURES);
++    const { findings } = await evaluate('violations/primitive-obsession.service.ts', FIXTURES);
+ 
+     expect(findings).toHaveLength(1);
+     expect(findings[0]!.rule_id).toBe('domain/primitive-obsession');
+@@ -18,10 +46,53 @@ describe('domain/primitive-obsession', () => {
+   });
+ 
+   it('passes for clean component', async () => {
+-    const config = parLintConfigSchema.parse({ project: { name: 'test' } });
+-    const file = categorizeFile('valid/clean.component.ts');
+-    const findings = await primitiveObsessionRule.run(file, config, FIXTURES);
++    const { findings } = await evaluate('valid/clean.component.ts', FIXTURES);
+ 
+     expect(findings).toHaveLength(0);
+   });
++
++  // Regression for D3: the line-based regex only ever saw the first line of a
++  // signature, so a wrapped parameter list hid the violation entirely.
++  it('counts primitives in a signature that spans several lines', async () => {
++    const { findings } = await evaluateSource(
++      `export function build(\n  a: string,\n  b: number,\n  c: boolean,\n  d: string,\n): void {}\n`,
++    );
++
++    expect(findings).toHaveLength(1);
++    expect(findings[0]!.message).toContain('4 primitive');
++  });
++
++  it('derives confidence from the declared evidence class', async () => {
++    const { findings } = await evaluate('violations/primitive-obsession.service.ts', FIXTURES);
++
++    expect(findings[0]!.confidence).toBe(0.9);
++    expect(findings[0]!.confidence_band).toBe('confident_positive');
++  });
++
++  // Without a type there is no way to know whether the parameter is primitive,
++  // and guessing is what the regex did. The rule says so instead of counting.
++  it('abstains when an untyped parameter would decide the verdict', async () => {
++    const { findings, abstentions } = await evaluateSource(
++      `export function build(a: string, b: number, c: boolean, d) {\n  return [a, b, c, d];\n}\n`,
++    );
++
++    expect(findings).toHaveLength(0);
++    expect(abstentions).toEqual([
++      {
++        rule_id: 'domain/primitive-obsession',
++        file: 'sample.ts',
++        reason: 'unannotated_params',
++        detail: 'build',
++      },
++    ]);
++  });
++
++  it('does not abstain when the annotated parameters already decide it', async () => {
++    const { findings, abstentions } = await evaluateSource(
++      `export function build(a: string, b: number, c: boolean, d: string, e) {\n  return [a, b, c, d, e];\n}\n`,
++    );
++
++    expect(findings).toHaveLength(1);
++    expect(abstentions).toEqual([]);
++  });
+ });
+diff --git a/src/rules/definitions/domain/primitive-obsession.ts b/src/rules/definitions/domain/primitive-obsession.ts
+index ed4a2f7..0e2ad83 100644
+--- a/src/rules/definitions/domain/primitive-obsession.ts
++++ b/src/rules/definitions/domain/primitive-obsession.ts
+@@ -1,57 +1,64 @@
+-import type { RuleDefinition } from '../../../engine/runner.js';
+-import { readSource } from '../../../adapters/ast-grep.js';
++import type { Abstention, FactRule } from '../../../facts/rule.js';
++import type { Finding } from '../../../types/finding.js';
+ import { createFinding } from '../../../engine/finding.js';
+ 
+-const PRIMITIVES = /\b(string|number|boolean)\b/g;
+-const METHOD_RE = /(?:function\s+\w+|(?:async\s+)?\w+)\s*\(([^)]{20,})\)/g;
+ const MIN_PRIMITIVE_PARAMS = 4;
+ 
+-export const primitiveObsessionRule: RuleDefinition = {
++export const primitiveObsessionRule: FactRule = {
+   id: 'domain/primitive-obsession',
+-  version: '1.0.0',
++  version: '2.0.0',
+   category: 'domain',
+   severity: 'info',
+-  description: 'Detects methods with too many primitive parameters instead of value objects',
++  evidence_class: 'structural',
+   principle: 'Domain concepts deserve dedicated types, not naked primitives',
+   applicable_to: ['is_typescript', 'is_service', 'is_component'],
++  abstains_on: ['unannotated_params'],
+ 
+-  async run(file, _config, cwd) {
+-    if (!file.path.endsWith('.ts')) return [];
++  evaluate({ store, query, file }) {
++    const findings: Finding[] = [];
++    const abstentions: Abstention[] = [];
+ 
+-    const source = await readSource(file.path, cwd);
+-    const lines = source.split('\n');
+-    const findings = [];
++    for (const fn of store.functions) {
++      const params = query.byFunction(fn.id)?.params ?? [];
++      const primitiveCount = params.filter((param) => param.isPrimitive).length;
+ 
+-    for (let i = 0; i < lines.length; i++) {
+-      const line = lines[i]!;
+-      METHOD_RE.lastIndex = 0;
+-      let match: RegExpExecArray | null;
+-      while ((match = METHOD_RE.exec(line)) !== null) {
+-        const params = match[1]!;
+-        const primitiveCount = (params.match(PRIMITIVES) ?? []).length;
+-        if (primitiveCount >= MIN_PRIMITIVE_PARAMS) {
+-          findings.push(createFinding({
+-            rule_id: 'domain/primitive-obsession',
+-            file: file.path,
+-            line: i + 1,
+-            column: match.index + 1,
+-            severity: 'info',
+-            message: `Function has ${primitiveCount} primitive parameters. Consider grouping into a value object or DTO.`,
+-            source_principle: 'Domain concepts deserve dedicated types instead of raw primitives',
+-            category: 'domain',
+-            fix_complexity: 'M',
+-            evidence_trail: [{
+-              tool: 'regex',
+-              query: { file: file.path },
+-              result: { line: i + 1, primitiveCount },
+-              timestamp: new Date().toISOString(),
+-              cache_hit: false,
+-            }],
+-          }));
+-        }
++      if (primitiveCount >= MIN_PRIMITIVE_PARAMS) {
++        findings.push(createFinding({
++          rule_id: 'domain/primitive-obsession',
++          rule_version: '2.0.0',
++          file: file.path,
++          line: fn.line,
++          severity: 'info',
++          evidence_class: 'structural',
++          message: `Function has ${primitiveCount} primitive parameters. Consider grouping into a value object or DTO.`,
++          source_principle: 'Domain concepts deserve dedicated types instead of raw primitives',
++          category: 'domain',
++          fix_complexity: 'M',
++          evidence_trail: [{
++            tool: 'facts.params',
++            query: { file: file.path, function: fn.name },
++            result: { line: fn.line, primitiveCount },
++            timestamp: new Date().toISOString(),
++            cache_hit: false,
++          }],
++        }));
++        continue;
++      }
++
++      // An unannotated parameter carries no type to classify, so the verdict
++      // would rest on a guess. The rule only says so when that guess is what
++      // separates the function from the threshold — otherwise it stays silent.
++      const unannotated = params.filter((param) => param.typeText === null).length;
++      if (unannotated > 0 && primitiveCount + unannotated >= MIN_PRIMITIVE_PARAMS) {
++        abstentions.push({
++          rule_id: 'domain/primitive-obsession',
++          file: file.path,
++          reason: 'unannotated_params',
++          detail: fn.name,
++        });
+       }
+     }
+ 
+-    return findings;
++    return { findings, abstentions };
+   },
+ };
+diff --git a/src/rules/fact-rules.test.ts b/src/rules/fact-rules.test.ts
+new file mode 100644
+index 0000000..a6713a9
+--- /dev/null
++++ b/src/rules/fact-rules.test.ts
+@@ -0,0 +1,77 @@
++import { describe, it, expect, afterEach } from 'vitest';
++import { mkdtemp, writeFile, rm } from 'node:fs/promises';
++import { tmpdir } from 'node:os';
++import path from 'node:path';
++import { ALL_FACT_RULES } from './registry.js';
++import { categorizeFile } from '../discovery/categorizer.js';
++import { parLintConfigSchema } from '../config/schema.js';
++import { getFactStore, clearFactStoreCache } from '../facts/store.js';
++import { createFactQuery } from '../facts/query.js';
++import type { Abstention } from '../facts/rule.js';
++
++const config = parLintConfigSchema.parse({ project: { name: 'test' } });
++const dirs: string[] = [];
++
++/**
++ * Sources chosen to make the rules talk: deep chains, wide primitive
++ * signatures, unannotated parameters and a class, so a rule that has anything
++ * to say about this repository's own vocabulary says it here.
++ */
++const SOURCES = [
++  `export function wide(a: string, b: number, c: boolean, d: string) {\n  return [a, b, c, d];\n}\n`,
++  `export function loose(a: string, b: number, c: boolean, d) {\n  return [a, b, c, d];\n}\n`,
++  `export function reach(order: any) {\n  return order.customer.address.city;\n}\n`,
++  `export class Svc {\n  private dep = { a: { b: 1 } };\n  run(id: string) {\n    return this.dep.a.b + id.length;\n  }\n}\n`,
++  `export const empty = 1;\n`,
++];
++
++async function collectAbstentions(): Promise<Abstention[]> {
++  const collected: Abstention[] = [];
++
++  for (const source of SOURCES) {
++    const dir = await mkdtemp(path.join(tmpdir(), 'fact-rule-contract-'));
++    await writeFile(path.join(dir, 'sample.ts'), source, 'utf-8');
++    dirs.push(dir);
++
++    const store = await getFactStore('sample.ts', dir);
++    const query = createFactQuery(store);
++    const file = categorizeFile('sample.ts');
++
++    for (const rule of ALL_FACT_RULES) {
++      const result = rule.evaluate({ store, query, file, config });
++      for (const abstention of result.abstentions) {
++        expect(rule.abstains_on).toContain(abstention.reason);
++        expect(abstention.rule_id).toBe(rule.id);
++      }
++      collected.push(...result.abstentions);
++    }
++  }
++
++  return collected;
++}
++
++describe('fact rule contract', () => {
++  afterEach(async () => {
++    clearFactStoreCache();
++    await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
++  });
++
++  // A reason invented at runtime would make abstains_on a comment rather than a
++  // contract, and a reader could no longer trust the declared list to be whole.
++  it('emits no abstention reason outside the declared abstains_on', async () => {
++    const collected = await collectAbstentions();
++
++    // Guards the check above from passing on an empty set: if nothing abstains,
++    // the assertions never ran and the contract was never exercised.
++    expect(collected.length).toBeGreaterThan(0);
++  });
++
++  it('declares an evidence class and a version for every fact rule', () => {
++    expect(ALL_FACT_RULES.length).toBeGreaterThan(0);
++
++    for (const rule of ALL_FACT_RULES) {
++      expect(rule.evidence_class).toBeTruthy();
++      expect(rule.version).toMatch(/^\d+\.\d+\.\d+$/);
++    }
++  });
++});
+diff --git a/src/rules/registry.ts b/src/rules/registry.ts
+index 3786978..3881535 100644
+--- a/src/rules/registry.ts
++++ b/src/rules/registry.ts
+@@ -1,4 +1,5 @@
+ import type { RuleDefinition } from '../engine/runner.js';
++import type { FactRule } from '../facts/rule.js';
+ import { subscribeWithoutCleanupRule } from './definitions/state/subscribe-without-cleanup.js';
+ import { externalSignalMutationRule } from './definitions/state/external-signal-mutation.js';
+ import { twoWayBindingLargeFormRule } from './definitions/state/two-way-binding-large-form.js';
+@@ -179,7 +180,6 @@ export const ALL_RULES: RuleDefinition[] = [
+   missingMotionReduceRule,
+   externalMutationRule,
+   anemicEntityRule,
+-  primitiveObsessionRule,
+   missingPaginationRule,
+   featureEnvyRule,
+   inappropriateIntimacyRule,
+@@ -229,7 +229,6 @@ export const ALL_RULES: RuleDefinition[] = [
+   constructorInjectionRule,
+   typeAssertionWithoutGuardRule,
+   mutatingArrayMethodRule,
+-  lawOfDemeterRule,
+   preferIonComponentRule,
+   ngoninitForDataLoadingRule,
+   ionicmoduleInStandaloneRule,
+@@ -298,3 +297,9 @@ export const ALL_RULES: RuleDefinition[] = [
+   crossAggregateDirectCallRule,
+   arrayAsCollectionAnemicRule,
+ ];
++
++/** Rules evaluated over the fact store, registered apart from the file-reading ones. */
++export const ALL_FACT_RULES: FactRule[] = [
++  primitiveObsessionRule,
++  lawOfDemeterRule,
++];
+diff --git a/src/types/report.ts b/src/types/report.ts
+index 0d2d6e4..d386b93 100644
+--- a/src/types/report.ts
++++ b/src/types/report.ts
+@@ -1,7 +1,9 @@
+ import type { Finding } from './finding.js';
++import type { Abstention } from '../facts/rule.js';
+ 
+ export interface ReportSummary {
+   total_findings: number;
++  total_abstentions: number;
+   by_severity: Record<string, number>;
+   by_category: Record<string, number>;
+   by_confidence_band: Record<string, number>;
+@@ -37,6 +39,8 @@ export interface Report {
+ 
+   summary: ReportSummary;
+   findings: Finding[];
++  /** Targets a rule declined to judge, kept apart from what it did judge. */
++  abstentions: Abstention[];
+   diff: ReportDiff;
+   performance: ReportPerformance;
+ }

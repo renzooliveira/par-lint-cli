@@ -277,6 +277,31 @@ testes verdes.
 **DoD:** 12 regras avaliando sobre fatos; zero `SKIP_*` no código de regra; construtor multilinha
 detectado (teste de regressão explícito para D3); 681+ testes verdes.
 
+#### 3ª regra migrada — `domain/temporary-field`
+
+Uma regra por atividade. O schema ganhou três campos, todos porque a regra precisava de um fato que
+não existia, e em todos a política ficou na regra — a mesma separação que `RefFact.terminal`
+estabeleceu na fase 2:
+
+| Fato | Por que a regra precisava | O que a regra faz com ele |
+|---|---|---|
+| `FunctionFact.parentId` | um `this.x` escrito dentro de closure perdia o método a que pertence | sobe até o frame que a classe declara antes de contar |
+| `FieldFact.initCall` | campo que o injetor preencheu era indistinguível de campo que a classe constrói | perdoa `inject(...)` |
+| `FieldFact.decorators` | campo que o framework lê pelo decorator não pode virar variável local | qualquer decorator encerra a questão |
+
+**Medido em `fixtures/`: 19 → 28 achados.** Saíram três, os três falsos positivos: dois em que o
+regex de declaração de método casou `for (…) {` e `if (…) {`, reportando um campo como "usado no
+método `for`", e um campo (`_count`) que alimenta outro campo (`count = this._count.asReadonly()`) e
+por isso nunca poderia ser local. Entraram dez, todos de cegueira da varredura por linha: campo
+declarado **depois** do primeiro método era invisível (o laço só reconhecia declaração enquanto
+nenhum método tinha sido visto) e campo cujo nome carrega `$` não casava o regex de declaração —
+`action$`, `state$`, `users$`. O achado em `@HostBinding('class.active') isActive` apareceu e foi
+removido pelo terceiro fato, não por exceção ad-hoc.
+
+O `SKIP_FIELDS` da regra virou `skip_fields` na configuração, com os quatro nomes de hoje como
+default (D4). O invariante de registro está no teste de integração: 145 regras clássicas + 3 fact
+rules — a soma é o que tem de continuar inteira.
+
 ### Fase 4 — DSL declarativa (4.5)
 
 - `select` / `where` / `group_by` / `having` sobre as tabelas
