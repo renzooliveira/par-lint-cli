@@ -196,7 +196,7 @@ store**, sobre o qual as regras são consultas puras.
 
 | # | Item | Resolve | Esforço |
 |---|---|---|---|
-| 4.1 | Fact store sobre `@ast-grep/napi`, reaproveitando `rootCache` — tabelas `functions`, `refs`, `params`, `classes` | D2 | L |
+| 4.1 | ~~Fact store sobre `@ast-grep/napi`, reaproveitando `rootCache` — tabelas `functions`, `refs`, `params`, `classes`~~ **entregue** | D2 | L |
 | 4.2 | Contrato `evaluate(q: FactQuery, opts) → { findings, abstentions }` + tiers de evidência | D1, D5 | M |
 | 4.3 | Migrar as 12 regras `domain/` para o novo contrato, com os testes atuais como rede | D3 | L |
 | 4.4 | Mover exceções de calibração (`SKIP_OBJECTS`, `SKIP_FILE_RE`) para configuração | D4 | M |
@@ -206,6 +206,16 @@ store**, sobre o qual as regras são consultas puras.
 **DoD do Eixo 4:** as 12 regras `domain/` avaliadas sobre fatos, com os 681 testes verdes; assinatura
 multilinha detectada; nenhuma exceção de calibração dentro do código de regra; abstenções presentes
 no output.
+
+**Item 4.1 entregue (2026-07-26).** `src/facts/` traz as cinco tabelas (`functions`, `params`,
+`classes`, `fields`, `refs`), a `FactQuery` indexada e o cache por `content_hash`. Nenhuma regra
+migrada — o contrato `FactRule` é o 4.2. Duas decisões abertas da spec fecharam: escopo por arquivo
+e store chaveado por hash de conteúdo, o que encaminha o item 2.4.
+
+Baseline de custo, medida sequencialmente sobre os 193 arquivos de `src/`: **5.505 fatos, mediana de
+1,67 ms por arquivo** (p95 3,66 ms, máximo 12,85 ms, 378 ms somados). O risco declarado na spec é o
+crescimento desse custo conforme o schema se amplia; é contra estes números que as fases seguintes
+serão julgadas.
 
 ---
 

@@ -2,7 +2,8 @@
 
 > Porta única da feature. Detalha o **Eixo 4** de `.par/architecture/roadmap.md`.
 > Decisão arquitetural em `.par/adr/0001-facts-before-rules.md`.
-> Status: **proposto** — nenhuma fase iniciada.
+> Status: **fase 1 entregue** (2026-07-26) — store, extrator TS e query em `src/facts/`.
+> Nenhuma regra migrada; a fase 2 abre o contrato `FactRule`.
 
 ## Problema
 
@@ -136,6 +137,23 @@ tipo de cálculo que exige o store, porque depende de contar `this` junto.
 **DoD:** extrator produz o store para as fixtures existentes; nenhuma regra migrada ainda; 681
 testes verdes; `extract_ms` medido e registrado por arquivo no profiling já existente.
 
+**Entregue em 2026-07-26.** `src/facts/schema.ts` (5 tabelas), `src/facts/extract-typescript.ts`,
+`src/facts/query.ts` (`byFunction`, `byClass`, `accessProfile`) e `src/facts/store.ts` (cache por
+`content_hash`). O adapter passou a expor a raiz parseada — `findPattern` reduz cada match a texto e
+posição, que é justamente a estrutura de que o extrator precisa. 717 testes verdes.
+
+Ajustes de rota encontrados no código durante a execução:
+
+- A derivação de `confidence` a partir de `evidence_class` (descrita abaixo como fase 2) **já estava
+  entregue** pelo item 0.2 do Eixo 0: `src/engine/finding.ts` tem `EVIDENCE_TIERS` e `createFinding`
+  já deriva confiança e banda. O D1 está fechado; a fase 2 encolheu para o contrato e as abstenções.
+- `extract_ms` fica **no store**, não no runner: nenhuma regra consome fatos ainda, e extrair durante
+  um scan real compraria o número ao preço de trabalho que ninguém usa. O campo flui para o `by_tool`
+  do relatório assim que o runner passar a extrair de verdade.
+
+**Baseline de custo** (sequencial, 193 arquivos de `src/`): 5.505 fatos, mediana 1,67 ms/arquivo,
+p95 3,66 ms, máximo 12,85 ms, 378 ms somados.
+
 ### Fase 2 — Contrato e tiers (4.2)
 
 - `FactRule` registrável no `RuleRunner` ao lado de `RuleDefinition` (coexistência)
@@ -175,15 +193,16 @@ como dependência de valor.
 
 ## Decisões abertas
 
-1. **Escopo do store: por arquivo ou por projeto?** Regras cross-file (`cross_file` em
-   `src/engine/runner.ts:23`) e a fase 5 precisam de visão de projeto. Store por arquivo é mais
-   simples e cacheável; store de projeto habilita grafo. Proposta: começar por arquivo, com a
-   tabela `imports` acumulada à parte.
+1. ~~**Escopo do store: por arquivo ou por projeto?**~~ **Fechada na fase 1: por arquivo.** Regras
+   cross-file (`cross_file` em `src/engine/runner.ts:23`) e a fase 5 continuam precisando de visão
+   de projeto — a tabela `imports` será acumulada à parte, sem mudar o escopo do store.
 2. **Persistência.** O store é sempre em memória, ou vale materializar para permitir consulta
    entre execuções? Só ganha relevância se a fase 5 exigir grafo de projeto inteiro. Não decidir
    antes disso — a agregação `group_by`/`having` da fase 4 é expressável em memória.
-3. **Unidade de cache.** Com fatos, o cache natural é do fato e não do achado, o que resolve o item
-   2.4 do roadmap de graça. Definir na fase 1 se o `content_hash` do arquivo passa a chavear o store.
+3. ~~**Unidade de cache.**~~ **Fechada na fase 1: o `content_hash` chaveia o store**
+   (`src/facts/store.ts`), reusando o `hashFile` de `src/engine/cache.ts`. O parse é invalidado uma
+   vez por execução, então um store chaveado por caminho seria reconstruído a cada run mesmo para
+   arquivos intocados. Encaminha o item 2.4 do roadmap.
 
 ## Riscos
 
