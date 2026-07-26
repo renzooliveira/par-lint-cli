@@ -220,14 +220,18 @@ detalhe de TS que vazar para as tabelas.
 
 | # | Item | Bloqueio | Esforço |
 |---|---|---|---|
-| 5.1 | **Spike**: `registerDynamicLanguage` (`@ast-grep/napi`, exportado em `index.d.ts:11`) + gramática C# — carregar, parsear `.cs` real, provar match estrutural correto | **Gate do eixo** | S |
+| 5.1 | ~~**Spike**: `registerDynamicLanguage` + gramática C# — carregar, parsear `.cs` real, provar match estrutural correto~~ **APROVADO** (2026-07-26) | **Gate do eixo — aberto** | S |
 | 5.2 | Extrator C# preenchendo as mesmas tabelas do fact store | 5.1 + 4.1 | L |
 | 5.3 | Habilitar as 43 regras agnósticas sobre `.cs`; medir falso-positivo em código real | 5.2 + 4.3 | L |
 
 > **Restrição conhecida:** `@ast-grep/napi@0.42.1` embute apenas 5 gramáticas
 > (`node_modules/@ast-grep/napi/lang/`: Css, Html, JavaScript, Tsx, TypeScript). C# **não** está
-> incluída. O caminho é `registerDynamicLanguage`, e é exatamente isso que 5.1 precisa provar.
-> **Se 5.1 falhar, o Eixo 5 inteiro não é viável nessa forma** e a decisão volta à mesa.
+> incluída — o caminho é `registerDynamicLanguage`.
+>
+> **Resolvido pelo spike 5.1 (2026-07-26): o gate abriu.** `@ast-grep/lang-csharp@0.0.6` carrega
+> limpa, 33 arquivos `.cs` reais parseiam com zero nós `ERROR`/`MISSING`, e a consulta estrutural
+> bateu 8/8 contra gabarito feito à mão (4 positivos, 4 de controle negativo). Evidência completa e
+> restrições operacionais em `.par/reports/2026-07-26-spike-csharp-grammar.md`.
 
 ---
 
