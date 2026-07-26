@@ -98,6 +98,18 @@ e a diferença é decisiva quando o output alimenta uma decisão automatizada.
 `tsup.config.ts:12`. O bundle publicado importa, em runtime, um pacote que não é dependência
 declarada — uma instalação limpa falha no primeiro import.
 
+### D7 — Nenhum gate de qualidade fecha
+
+Verificado durante a construção do Eixo 0, com quatro sítios independentes: `npm run typecheck`
+acusa 70 erros `TS` pré-existentes; `npm run lint` não executa porque `eslint` não está em
+`devDependencies` (só o script existe, `package.json:22`); o workflow `.github/workflows/par-lint.yml`
+roda `npm ci`, `npm run build` e o self-scan, mas **nenhum teste**; e o script `par-lint`
+(`package.json:23`) aponta para `dist/cli/index.js`, caminho que o build não produz.
+
+O efeito é composto: nenhum desses gates falha de forma visível, então uma regressão de tipos, de
+estilo ou de comportamento entra sem ser vista. É o inverso do D6 — lá o produto quebrava alto na
+instalação; aqui ele passa em silêncio.
+
 ---
 
 ## Eixo 0 — Integridade (bloqueante, precede todo o resto)
@@ -109,9 +121,12 @@ Correções pequenas cuja ausência compromete tudo que vier depois.
 | 0.1 | Mover `@ast-grep/napi` para `dependencies`; declarar `files` no `package.json` | D6 | S |
 | 0.2 | Derivar `confidence`/`confidence_band` do tier de evidência da regra (ver Eixo 4.2) | D1 | M |
 | 0.3 | Suíte de smoke de instalação limpa (`npm pack` → instalar em dir temporário → rodar `review`) | D6 | S |
+| 0.4 | Fechar os gates: zerar o typecheck, instalar `eslint`, rodar testes no CI, corrigir o script `par-lint` | D7 | M |
 
 **DoD do Eixo 0:** instalação limpa roda `review` sem erro; nenhum achado sai com `confidence`
-constante; 681 testes seguem verdes.
+constante; `typecheck` e `lint` fecham em zero e o CI roda a suíte; 688 testes seguem verdes.
+
+**Status:** 0.1, 0.2 e 0.3 entregues em `974709c` e `97aa958` (2026-07-26). 0.4 pendente.
 
 ---
 
