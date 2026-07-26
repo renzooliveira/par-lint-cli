@@ -78,8 +78,10 @@ export const temporaryFieldRule: FactRule = {
       for (const ref of store.refs) {
         if (ref.root !== SELF_ROOT || ref.prop !== field.name) continue;
         // An access written in another class reaches that class's own field of
-        // the same name, and says nothing about this one.
-        if (ref.classId !== field.classId) continue;
+        // the same name, and says nothing about this one. Written in no class at
+        // all it still can reach this one — a function may declare the instance
+        // as its receiver — so that access is read, not discarded.
+        if (ref.classId !== null && ref.classId !== field.classId) continue;
 
         const fn = owningFunction(query, ref.functionId);
         if (fn?.owner === field.classId) {

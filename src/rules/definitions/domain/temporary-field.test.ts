@@ -233,6 +233,28 @@ describe('domain/temporary-field', () => {
     expect(findings).toEqual([]);
   });
 
+  // Where an access is written says which class it belongs to, but not which
+  // object `this` is: a function can declare the instance as its receiver and
+  // reach the field from outside every class body.
+  it('ignores a field a function outside the class reaches through this', async () => {
+    const { findings } = await evaluateSource([
+      'export class Processor {',
+      '  tempResult: string;',
+      '',
+      '  process() {',
+      '    this.tempResult = "done";',
+      '  }',
+      '}',
+      '',
+      'export function reset(this: Processor) {',
+      '  this.tempResult = "";',
+      '}',
+      '',
+    ].join('\n'));
+
+    expect(findings).toEqual([]);
+  });
+
   // Reading the refs by name alone made an unrelated class speak for this one:
   // its own field initializer looks exactly like construction of the class being
   // judged, and silenced a field that class never shares.
