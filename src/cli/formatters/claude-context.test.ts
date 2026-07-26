@@ -52,6 +52,62 @@ describe('formatClaudeContext', () => {
     });
   });
 
+  // An abstention is not a finding: the rule looked and could not decide. Mixing
+  // the two would make a reader count a declared doubt as a detected problem.
+  it('reports abstentions in their own block, counted apart from issues', async () => {
+    const finding = createFinding({
+      rule_id: 'domain/primitive-obsession',
+      file: 'src/user.service.ts',
+      line: 10,
+      severity: 'info',
+      message: '4 primitive parameters',
+      source_principle: 'test',
+      category: 'domain',
+    });
+
+    const report = makeReport([finding]);
+    report.abstentions = [
+      {
+        rule_id: 'domain/primitive-obsession',
+        file: 'src/legacy.ts',
+        reason: 'unannotated_params',
+        detail: 'handle',
+      },
+    ];
+    report.summary.total_abstentions = 1;
+
+    const output = JSON.parse(await formatClaudeContext(report));
+
+    expect(output.abstentions).toEqual([
+      {
+        rule: 'domain/primitive-obsession',
+        file: 'src/legacy.ts',
+        reason: 'unannotated_params',
+        detail: 'handle',
+      },
+    ]);
+    expect(output.scan.abstentions).toBe(1);
+    expect(output.scan.issues).toBe(1);
+  });
+
+  // The format is read by a model, where every unused key costs tokens.
+  it('omits the abstentions block when no rule abstained', async () => {
+    const finding = createFinding({
+      rule_id: 'domain/law-of-demeter',
+      file: 'src/order.service.ts',
+      line: 3,
+      severity: 'info',
+      message: 'deep chain',
+      source_principle: 'test',
+      category: 'domain',
+    });
+
+    const output = JSON.parse(await formatClaudeContext(makeReport([finding])));
+
+    expect(output.abstentions).toBeUndefined();
+    expect(output.scan.abstentions).toBeUndefined();
+  });
+
   it('maps findings to compact issues with sequential IDs', async () => {
     const f1 = createFinding({
       rule_id: 'rxjs/nested-subscribe',
