@@ -212,6 +212,7 @@ function walk(node: AstNode, scope: Scope, state: State): void {
 }
 
 export async function extractTypescriptFacts(filePath: string, cwd: string): Promise<FactStore> {
+  const startedAt = performance.now();
   const root = await getFileRoot(filePath, cwd);
   const tables: Tables = { functions: [], params: [], classes: [], fields: [], refs: [] };
 
@@ -219,5 +220,5 @@ export async function extractTypescriptFacts(filePath: string, cwd: string): Pro
     walk(root, { owner: null, hint: null, functionId: null }, { tables, consumed: new Set() });
   }
 
-  return { file: filePath, ...tables };
+  return { file: filePath, ...tables, extract_ms: performance.now() - startedAt };
 }

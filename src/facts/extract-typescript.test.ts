@@ -213,3 +213,31 @@ describe('facts/extract-typescript refs', () => {
     expect(store.refs).toMatchObject([{ root: 'p', prop: 'id', depth: 1 }]);
   });
 });
+
+describe('facts/extract-typescript cost', () => {
+  afterEach(async () => {
+    clearAstCache();
+    await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+  });
+
+  // The spec names extraction cost as a rejection criterion for later phases,
+  // which is only enforceable if every store carries what it cost to build.
+  it('reports what the extraction cost', async () => {
+    const store = await extract(`function noop(): void {}\n`);
+
+    expect(store.extract_ms).toBeTypeOf('number');
+    expect(store.extract_ms).toBeGreaterThanOrEqual(0);
+    expect(Number.isFinite(store.extract_ms)).toBe(true);
+  });
+
+  it('reports a cost even for a file with no grammar behind it', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'facts-extract-'));
+    await writeFile(path.join(dir, 'notes.md'), '# nothing to parse\n', 'utf-8');
+    dirs.push(dir);
+
+    const store = await extractTypescriptFacts('notes.md', dir);
+
+    expect(store.functions).toEqual([]);
+    expect(store.extract_ms).toBeGreaterThanOrEqual(0);
+  });
+});

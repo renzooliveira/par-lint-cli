@@ -19,6 +19,7 @@ const STORE: FactStore = {
     { functionId: 'f0', root: 'order', prop: 'total', depth: 1, line: 7 },
     { functionId: null, root: 'console', prop: 'log', depth: 1, line: 13 },
   ],
+  extract_ms: 0,
 };
 
 describe('facts/query byFunction', () => {

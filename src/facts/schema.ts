@@ -69,4 +69,10 @@ export interface FactStore {
   classes: ClassFact[];
   fields: FieldFact[];
   refs: RefFact[];
+  /**
+   * Wall time spent building this store. Extraction cost is a rejection
+   * criterion for the phases that widen the schema, so every store carries
+   * what it cost rather than leaving that to be measured after the fact.
+   */
+  extract_ms: number;
 }
