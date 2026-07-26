@@ -57,6 +57,9 @@ const SUBJECT_SOURCES = new Set([
   'await_expression',
 ]);
 
+/** The two ways an initializer names something that produced the value. */
+const INIT_CALL_KINDS = new Set(['call_expression', 'new_expression']);
+
 /** The grammar types kind() as a union over the whole node vocabulary, not as a plain string. */
 function kindOf(node: AstNode): string {
   return String(node.kind());
@@ -65,6 +68,21 @@ function kindOf(node: AstNode): string {
 /** Annotations arrive as ": Type"; the leading colon is syntax, not part of the type. */
 function typeTextOf(node: AstNode): string | null {
   return node.field('type')?.text().replace(/^:\s*/, '') ?? null;
+}
+
+/**
+ * Callee of what initialized the field. The operand of a call is its first named
+ * child, the same shape a chain's subject follows, so a `new` and a plain call
+ * are read the same way.
+ */
+function initCallOf(node: AstNode): string | null {
+  const value = node.field('value');
+  if (!value) return null;
+
+  const init = unwrap(value);
+  if (!INIT_CALL_KINDS.has(kindOf(init))) return null;
+
+  return namedChildren(init)[0]?.text() ?? null;
 }
 
 function parameterNodes(node: AstNode): AstNode[] {
@@ -118,6 +136,7 @@ function toFunctionFact(
   node: AstNode,
   kind: FunctionKind,
   owner: string | null,
+  parentId: string | null,
   hint: string | null,
   index: number,
   paramCount: number,
@@ -130,6 +149,7 @@ function toFunctionFact(
     id: `f${index}`,
     name: nameOf(node, hint),
     owner,
+    parentId,
     kind,
     line,
     endLine,
@@ -283,7 +303,15 @@ function walk(node: AstNode, scope: Scope, state: State): void {
     // odds with the methodCount the same class reports.
     const owner = nodeKind === METHOD_KIND ? scope.owner : null;
     tables.functions.push(
-      toFunctionFact(node, kind, owner, scope.hint, tables.functions.length, parameters.length),
+      toFunctionFact(
+        node,
+        kind,
+        owner,
+        scope.functionId,
+        scope.hint,
+        tables.functions.length,
+        parameters.length,
+      ),
     );
     next.functionId = id;
   }
@@ -299,6 +327,7 @@ function walk(node: AstNode, scope: Scope, state: State): void {
       classId: scope.owner,
       name: node.field('name')?.text() ?? '(anonymous)',
       typeText: typeTextOf(node),
+      initCall: initCallOf(node),
       line: node.range().start.line + 1,
     });
   }

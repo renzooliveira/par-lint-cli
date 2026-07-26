@@ -6,14 +6,14 @@ const STORE: FactStore = {
   file: 'order.service.ts',
   content_hash: 'ffffffffffffffff',
   functions: [
-    { id: 'f0', name: 'total', owner: 'c0', kind: 'method', line: 4, endLine: 8, paramCount: 1, lineCount: 5 },
-    { id: 'f1', name: 'clear', owner: 'c0', kind: 'method', line: 10, endLine: 11, paramCount: 0, lineCount: 2 },
+    { id: 'f0', name: 'total', owner: 'c0', parentId: null, kind: 'method', line: 4, endLine: 8, paramCount: 1, lineCount: 5 },
+    { id: 'f1', name: 'clear', owner: 'c0', parentId: null, kind: 'method', line: 10, endLine: 11, paramCount: 0, lineCount: 2 },
   ],
   params: [
     { functionId: 'f0', name: 'order', typeText: 'Order', isPrimitive: false, position: 0 },
   ],
   classes: [{ id: 'c0', name: 'Cart', line: 1, methodCount: 2, fieldCount: 1 }],
-  fields: [{ classId: 'c0', name: 'items', typeText: 'Item[]', line: 2 }],
+  fields: [{ classId: 'c0', name: 'items', typeText: 'Item[]', initCall: null, line: 2 }],
   refs: [
     { functionId: 'f0', root: 'this', prop: 'items', terminal: 'items', depth: 1, line: 5 },
     { functionId: 'f0', root: 'order', prop: 'lines', terminal: 'lines', depth: 1, line: 6 },
@@ -52,8 +52,8 @@ describe('facts/query byClass', () => {
     const store: FactStore = {
       ...STORE,
       functions: [
-        { id: 'f0', name: 'sell', owner: 'c0', kind: 'method', line: 2, endLine: 2, paramCount: 0, lineCount: 1 },
-        { id: 'f1', name: 'help', owner: 'c1', kind: 'method', line: 6, endLine: 6, paramCount: 0, lineCount: 1 },
+        { id: 'f0', name: 'sell', owner: 'c0', parentId: null, kind: 'method', line: 2, endLine: 2, paramCount: 0, lineCount: 1 },
+        { id: 'f1', name: 'help', owner: 'c1', parentId: null, kind: 'method', line: 6, endLine: 6, paramCount: 0, lineCount: 1 },
       ],
       classes: [
         { id: 'c0', name: 'Service', line: 1, methodCount: 1, fieldCount: 0 },

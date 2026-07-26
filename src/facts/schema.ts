@@ -19,6 +19,12 @@ export interface FunctionFact {
    * same name, and a nested closure is not a member of the class it sits in.
    */
   owner: string | null;
+  /**
+   * Id of the function this one is declared inside, or null at file or class
+   * level. A closure runs on behalf of the function that declares it, so a rule
+   * counting per function needs the way back out of the closure.
+   */
+  parentId: string | null;
   kind: FunctionKind;
   line: number;
   endLine: number;
@@ -47,6 +53,13 @@ export interface FieldFact {
   classId: string;
   name: string;
   typeText: string | null;
+  /**
+   * Callee of the expression the field is initialized with, when it is a call,
+   * and null otherwise. Whether the field was handed to the class or built by it
+   * is the distinction rules read here; the callee travels as opaque text, like
+   * the type does, so any language fills the same field.
+   */
+  initCall: string | null;
   line: number;
 }
 

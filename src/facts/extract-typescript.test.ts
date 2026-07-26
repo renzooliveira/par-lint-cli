@@ -159,6 +159,20 @@ describe('facts/extract-typescript functions', () => {
 
     expect(store.functions).toEqual([]);
   });
+
+  // A closure runs on behalf of the function that declares it, so a rule that
+  // counts per method needs the way back from the closure to that method.
+  it('links a nested function to the function that contains it', async () => {
+    const store = await extract(
+      `class Svc {\n  process(): void {\n    this.items.forEach(() => this.total++);\n  }\n}\n`,
+    );
+
+    const method = store.functions.find((fn) => fn.name === 'process');
+    const lambda = store.functions.find((fn) => fn.kind === 'lambda');
+
+    expect(method).toMatchObject({ parentId: null });
+    expect(lambda).toMatchObject({ parentId: method!.id });
+  });
 });
 
 describe('facts/extract-typescript params', () => {
@@ -237,6 +251,28 @@ describe('facts/extract-typescript classes and fields', () => {
     expect(store.fields).toMatchObject([
       { classId, name: 'total', typeText: 'number', line: 2 },
       { classId, name: 'customer', typeText: 'Customer', line: 3 },
+    ]);
+  });
+
+  // What initialized a field is what tells a rule whether the field was handed
+  // to the class or built by it, and the callee is the part a rule reads. It
+  // travels as opaque text, like the type does.
+  it('records the call a field is initialized with', async () => {
+    const store = await extract([
+      'class Widget {',
+      '  private svc = inject(OrderService);',
+      '  readonly count = signal(0);',
+      '  private cache = new Map<string, number>();',
+      '  label = "none";',
+      '}',
+      '',
+    ].join('\n'));
+
+    expect(store.fields).toMatchObject([
+      { name: 'svc', initCall: 'inject' },
+      { name: 'count', initCall: 'signal' },
+      { name: 'cache', initCall: 'Map' },
+      { name: 'label', initCall: null },
     ]);
   });
 
