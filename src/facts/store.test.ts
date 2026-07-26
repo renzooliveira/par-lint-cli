@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, writeFile, rm, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { clearAstCache } from '../adapters/ast-grep.js';
@@ -42,6 +42,22 @@ describe('facts/store caching', () => {
     const after = await getFactStore('sample.ts', dir);
     expect(after).not.toBe(before);
     expect(after.functions.map((fn) => fn.name)).toEqual(['first', 'second']);
+  });
+
+  it('builds a store for every TypeScript fixture in the repo', async () => {
+    const repoRoot = path.resolve(import.meta.dirname, '../..');
+    const fixturesDir = path.join(repoRoot, 'fixtures');
+    const entries = await readdir(fixturesDir, { recursive: true, withFileTypes: true });
+    const sources = entries
+      .filter((entry) => entry.isFile() && entry.name.endsWith('.ts'))
+      .map((entry) => path.relative(repoRoot, path.join(entry.parentPath, entry.name)));
+
+    expect(sources.length).toBeGreaterThan(0);
+
+    const stores = await Promise.all(sources.map((source) => getFactStore(source, repoRoot)));
+
+    expect(stores.map((store) => store.file)).toEqual(sources);
+    expect(stores.some((store) => store.functions.length > 0)).toBe(true);
   });
 
   it('clearFactStoreCache drops what was cached', async () => {
