@@ -20,6 +20,7 @@ function run(args: string): string {
 interface Report {
   findings: { rule_id: string }[];
   abstentions: { rule_id: string; reason: string }[];
+  summary: { total_abstentions: number };
 }
 
 describe('Fact rules E2E', () => {
@@ -42,5 +43,8 @@ describe('Fact rules E2E', () => {
 
     expect(report.findings.every((f) => f.rule_id === 'domain/law-of-demeter')).toBe(true);
     expect(report.abstentions).toEqual([]);
+    // A summary that outlives the list it summarizes makes the report disagree
+    // with itself, and a consumer reading either one is right.
+    expect(report.summary.total_abstentions).toBe(0);
   });
 });

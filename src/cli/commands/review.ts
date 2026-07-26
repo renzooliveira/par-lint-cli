@@ -147,15 +147,25 @@ export const reviewCommand = new Command('review')
         report.abstentions = report.abstentions.filter((a) => ruleFilter.has(a.rule_id));
       }
 
-      report.summary.total_findings = report.findings.length;
-      report.summary.by_severity = {};
-      report.summary.by_category = {};
-      report.summary.by_status = {};
+      const bySeverity: Record<string, number> = {};
+      const byCategory: Record<string, number> = {};
+      const byStatus: Record<string, number> = {};
       for (const f of report.findings) {
-        report.summary.by_severity[f.severity] = (report.summary.by_severity[f.severity] ?? 0) + 1;
-        report.summary.by_category[f.category] = (report.summary.by_category[f.category] ?? 0) + 1;
-        report.summary.by_status[f.status] = (report.summary.by_status[f.status] ?? 0) + 1;
+        bySeverity[f.severity] = (bySeverity[f.severity] ?? 0) + 1;
+        byCategory[f.category] = (byCategory[f.category] ?? 0) + 1;
+        byStatus[f.status] = (byStatus[f.status] ?? 0) + 1;
       }
+
+      // Counting once, from the lists as they ended up, is what keeps the
+      // summary from outliving the filtering that produced them.
+      report.summary = {
+        ...report.summary,
+        total_findings: report.findings.length,
+        total_abstentions: report.abstentions.length,
+        by_severity: bySeverity,
+        by_category: byCategory,
+        by_status: byStatus,
+      };
 
       report.diff.new_findings = report.findings.filter((f) => f.status === 'new').map((f) => f.finding_id);
       report.diff.persistent_findings = report.findings.filter((f) => f.status === 'persistent').map((f) => f.finding_id);
