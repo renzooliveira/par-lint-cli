@@ -1,0 +1,195 @@
+# Fact store — extração única, regras como consulta
+
+> Porta única da feature. Detalha o **Eixo 4** de `.par/architecture/roadmap.md`.
+> Decisão arquitetural em `.par/adr/0001-facts-before-rules.md`.
+> Status: **proposto** — nenhuma fase iniciada.
+
+## Problema
+
+Hoje cada regra recebe o arquivo cru e o interpreta por conta própria:
+
+```ts
+// src/engine/runner.ts:24
+run(file: CategorizedFile, config: ParLintConfig, cwd: string): Promise<Finding[]>;
+```
+
+Isso produz quatro consequências medidas (D1–D5 no roadmap):
+
+1. **Extração duplicada por regra.** 120 das 148 regras chamam `readSource` e refazem, cada uma, sua
+   própria interpretação do arquivo. A `rootCache` do adapter (`src/adapters/ast-grep.ts:18`)
+   memoriza o parse, mas só 2 regras a alcançam via `findPattern`.
+2. **Precisão limitada pela linha.** Regras estruturais viram varredura textual com contagem de
+   chaves (`src/rules/definitions/domain/feature-envy.ts:96-104`), o que quebra em qualquer
+   construção multilinha.
+3. **Calibração dentro do código.** Exceções como `SKIP_OBJECTS` e `SKIP_FILE_RE`
+   (`feature-envy.ts:6-7`) não são configuráveis e isentam código do próprio projeto.
+4. **Confiança e abstenção inexpressáveis.** A regra devolve `Finding[]` e nada mais — não há onde
+   dizer "isto é heurístico" nem "não consegui avaliar".
+
+Nenhuma dessas se resolve regra a regra. Todas decorrem do mesmo contrato.
+
+## Desenho
+
+### Três camadas, com I/O em uma só
+
+```
+  arquivo  ──▶  EXTRATOR  ──▶  fact store  ──▶  REGRA  ──▶  { findings, abstentions }
+              (único I/O)      (em memória)    (função pura)
+              1× por arquivo                    N× por arquivo, custo marginal
+```
+
+- **Extrator**: único ponto que toca disco e parser. Reaproveita `getRoot`
+  (`src/adapters/ast-grep.ts:39-46`) — o parse já é memoizado, falta consumi-lo.
+- **Fact store**: tabelas normalizadas, em memória, por arquivo.
+- **Regra**: função pura sobre o store. Sem `fs`, sem `cwd`, sem regex, sem parse.
+
+A regra deixar de receber `cwd` tem um efeito colateral desejável: uma regra passa a não ter
+como ler ou escrever nada fora dos fatos que recebeu. O isolamento vira propriedade da assinatura,
+não de confiança no autor — relevante se regras de terceiros forem suportadas um dia.
+
+### Schema de fatos (proposta inicial, a validar na fase 1)
+
+| Tabela | Campos | Serve a |
+|---|---|---|
+| `functions` | `id, name, owner, kind, line, endLine, paramCount, lineCount, complexity` | perf, domain, fp |
+| `params` | `functionId, name, typeText, isPrimitive, position` | primitive-obsession, data-clumps |
+| `refs` | `functionId, root, prop, depth, line` | law-of-demeter, feature-envy, temporary-field |
+| `classes` | `id, name, line, methodCount, fieldCount` | god-class, anemic-entity |
+| `fields` | `classId, name, typeText, line` | anemic-entity, temporary-field |
+| `imports` | `from, to, kind: value \| type, line` | arch/layer-violation, circular (fase 5) |
+
+**Restrição de projeto:** nenhum campo pode ser específico de TypeScript. `typeText` é string opaca;
+`kind` é vocabulário fechado. Se o schema absorver detalhes do parser TS, a portabilidade do Eixo 5
+morre no primeiro commit.
+
+**Normalização obrigatória:** o receptor implícito é sempre `this` na tabela `refs`, qualquer que
+seja a linguagem de origem. Extratores futuros traduzem para essa forma.
+
+### Contrato de regra
+
+```ts
+interface FactRule {
+  id: string;
+  version: string;
+  evidence_class: 'arithmetic' | 'structural' | 'heuristic' | 'candidate';
+  principle: string;
+  abstains_on: string[];                       // motivos declarados
+  evaluate(q: FactQuery, opts): {
+    findings: Finding[];
+    abstentions: Abstention[];
+  };
+}
+```
+
+**`abstains_on` é contrato verificável:** todo motivo emitido em `abstentions` precisa constar da
+lista declarada. Um teste genérico sobre o registro inteiro garante isso — a regra não pode inventar
+um motivo em runtime.
+
+### Tiers de evidência → confiança derivada
+
+Resolve D1. `confidence` deixa de ser constante em `src/engine/finding.ts:40-41` e passa a derivar
+de `evidence_class`:
+
+| Classe | Confiança | Banda | Significado |
+|---|---|---|---|
+| `arithmetic` | 1.0 | `confident_positive` | contagem exata (linhas, parâmetros, complexidade) |
+| `structural` | 0.9 | `confident_positive` | forma no AST (cadeia de acesso, assinatura) |
+| `heuristic` | 0.6 | `uncertain` | razão/limiar calibrado (feature envy, god class) |
+| `candidate` | 0.35 | `uncertain` | indício fraco; sempre `review-suggested` |
+
+A confiança nunca é escrita à mão pela regra — é derivada da classe declarada. Isso impede a
+regressão que criou o D1.
+
+## Mapa das 12 regras `domain/` → fatos necessários
+
+Ordem de migração da fase 3, das mais simples às mais dependentes de agregação:
+
+| Regra | Fatos que consome | Classe | Nota |
+|---|---|---|---|
+| `primitive-obsession` | `params` | structural | hoje perde assinatura multilinha |
+| `law-of-demeter` | `refs.depth` | structural | cadeia fluente (`.a().b()`) deixa de ser falso positivo por construção |
+| `temporary-field` | `fields` + `refs` | structural | |
+| `data-clumps` | `params` agrupados por assinatura | structural | precisa de agregação cross-função |
+| `middle-man` | `functions` + `refs` | structural | |
+| `anemic-entity` | `classes` + `fields` + `functions` | heuristic | |
+| `array-as-collection-anemic` | `fields` + `refs` | heuristic | |
+| `feature-envy` | `refs` agrupados por raiz + `this` | heuristic | razão `foreign/(foreign+own)` substitui limiar absoluto |
+| `inappropriate-intimacy` | `refs` cross-classe | heuristic | |
+| `external-mutation` | `refs` + atribuição | structural | requer flag de escrita em `refs` |
+| `speculative-generality` | `classes` + `functions` | candidate | |
+| `runtime-state-check` | `refs` + `functions` | heuristic | |
+
+`feature-envy` merece atenção especial: o limiar absoluto atual (`props.size > threshold`,
+`feature-envy.ts:48`) dispara em método grande que lê muito do próprio estado. A razão entre acesso
+externo e acesso próprio suprime esse falso positivo sem perder o verdadeiro — e é exatamente o
+tipo de cálculo que exige o store, porque depende de contar `this` junto.
+
+## Fases
+
+### Fase 1 — Store e extrator (4.1)
+
+- Extrator TS sobre `getRoot` do adapter existente; **não** introduzir novo parser
+- Tabelas `functions`, `params`, `refs`, `classes`, `fields`
+- `FactQuery` com acesso indexado (`byFunction`, `accessProfile`, `byClass`)
+- Testes unitários do extrator com fixtures que incluam **assinatura multilinha**
+
+**DoD:** extrator produz o store para as fixtures existentes; nenhuma regra migrada ainda; 681
+testes verdes; `extract_ms` medido e registrado por arquivo no profiling já existente.
+
+### Fase 2 — Contrato e tiers (4.2)
+
+- `FactRule` registrável no `RuleRunner` ao lado de `RuleDefinition` (coexistência)
+- `confidence` derivada de `evidence_class` em `createFinding`
+- `Abstention` no tipo de retorno e no `claude-context`
+- Teste genérico: todo motivo de abstenção consta do `abstains_on` da regra
+
+**DoD:** duas regras piloto (`primitive-obsession`, `law-of-demeter`) migradas e verdes; achados
+saem com confiança variável; abstenções aparecem no output.
+
+### Fase 3 — Migração de `domain/` (4.3 + 4.4)
+
+- As 12 regras na ordem da tabela acima
+- Exceções hardcoded (D4) movidas para configuração, com default preservando comportamento atual
+- Cada regra migrada mantém seu `.test.ts` original passando **antes** de ganhar testes novos
+
+**DoD:** 12 regras avaliando sobre fatos; zero `SKIP_*` no código de regra; construtor multilinha
+detectado (teste de regressão explícito para D3); 681+ testes verdes.
+
+### Fase 4 — DSL declarativa (4.5)
+
+- `select` / `where` / `group_by` / `having` sobre as tabelas
+- Sucessora do modo `regex` do YAML (50 das 59 regras YAML usam esse modo hoje)
+- Migração opcional e gradual; o modo `regex` permanece até paridade
+
+**DoD:** ao menos 5 regras YAML expressas sobre fatos, com paridade de achados verificada contra a
+versão regex.
+
+### Fase 5 — Tabela `imports` (4.6)
+
+- `kind: value | type` distinguido na extração
+- Destrava `arch/layer-violation` e detecção de dependência circular transitiva por consulta
+  recursiva sobre o grafo
+
+**DoD:** dependência circular detectada em fixture com ciclo de 3 arquivos; `import type` não conta
+como dependência de valor.
+
+## Decisões abertas
+
+1. **Escopo do store: por arquivo ou por projeto?** Regras cross-file (`cross_file` em
+   `src/engine/runner.ts:23`) e a fase 5 precisam de visão de projeto. Store por arquivo é mais
+   simples e cacheável; store de projeto habilita grafo. Proposta: começar por arquivo, com a
+   tabela `imports` acumulada à parte.
+2. **Persistência.** O store é sempre em memória, ou vale materializar para permitir consulta
+   entre execuções? Só ganha relevância se a fase 5 exigir grafo de projeto inteiro. Não decidir
+   antes disso — a agregação `group_by`/`having` da fase 4 é expressável em memória.
+3. **Unidade de cache.** Com fatos, o cache natural é do fato e não do achado, o que resolve o item
+   2.4 do roadmap de graça. Definir na fase 1 se o `content_hash` do arquivo passa a chavear o store.
+
+## Riscos
+
+| Risco | Mitigação |
+|---|---|
+| Schema absorver detalhes de TS e inviabilizar o Eixo 5 | Revisão explícita do schema na fase 1 contra a restrição declarada acima |
+| Migração alterar comportamento silenciosamente | Teste original da regra roda **antes** de qualquer teste novo; diff de achados sobre um projeto real |
+| Coexistência de dois contratos virar permanente | Fase 3 tem DoD de categoria completa; categoria migrada não volta |
+| Custo de extração crescer com o schema | `extract_ms` registrado por arquivo desde a fase 1; regressão de perf é critério de rejeição |
