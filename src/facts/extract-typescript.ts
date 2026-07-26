@@ -252,7 +252,15 @@ function toClassFact(node: AstNode, index: number): ClassFact {
 function walk(node: AstNode, scope: Scope, state: State): void {
   const { tables } = state;
   const nodeKind = kindOf(node);
-  const next: Scope = { ...scope, hint: null };
+  // The class lends its id one level down, to whatever its own body declares, and
+  // no further: an object literal writes its methods with the same node a class
+  // body does, so an owner that survived any other boundary would have a class
+  // claiming members it never declared.
+  const next: Scope = {
+    ...scope,
+    hint: null,
+    owner: nodeKind === 'class_body' ? scope.owner : null,
+  };
 
   const baseKind = FUNCTION_KINDS.get(nodeKind);
   if (baseKind) {

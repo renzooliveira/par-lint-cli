@@ -104,6 +104,21 @@ describe('facts/extract-typescript functions', () => {
     expect(store.classes[0]?.methodCount).toBe(1);
   });
 
+  // An object literal writes its methods with the same node a class body uses, so
+  // an owner that travels the whole subtree makes the class claim methods it never
+  // declared — and methodCount then disagrees with the functions pointing at it.
+  it('does not lend the class to an object literal method', async () => {
+    const heritage = await extract(`class C extends factory({ inner() {} }) {\n  m(): void {}\n}\n`);
+    const body = await extract(`class D {\n  m(): object {\n    return { inner() {} };\n  }\n}\n`);
+
+    expect(heritage.functions.map((fn) => `${fn.name}:${fn.owner}`)).toEqual([
+      'inner:null',
+      'm:c0',
+    ]);
+    expect(heritage.classes[0]?.methodCount).toBe(1);
+    expect(body.functions.map((fn) => `${fn.name}:${fn.owner}`)).toEqual(['m:c0', 'inner:null']);
+  });
+
   it('names an arrow function after the binding it is assigned to', async () => {
     const store = await extract(`const double = (value: number) => value * 2;\n`);
 
