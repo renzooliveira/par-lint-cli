@@ -140,12 +140,18 @@ export const reviewCommand = new Command('review')
       }
 
       report.findings = filtered;
-      // An abstention is a result of the scan like a finding is, so a run
-      // narrowed to one rule that still carries another rule's abstention is
-      // not the scan that was asked for.
-      if (ruleFilter) {
-        report.abstentions = report.abstentions.filter((a) => ruleFilter.has(a.rule_id));
-      }
+      // An abstention is a result of the scan like a finding is, so it answers
+      // to the same filters. It carries no category or severity of its own —
+      // both belong to the rule that abstained, and are read back from it.
+      const abstainingRules = new Map(ALL_FACT_RULES.map((rule) => [rule.id, rule]));
+      report.abstentions = report.abstentions.filter((abstention) => {
+        const rule = abstainingRules.get(abstention.rule_id);
+        if (!rule) return true;
+
+        return (!ruleFilter || ruleFilter.has(rule.id))
+          && (!categoryFilter || categoryFilter.has(rule.category))
+          && (SEVERITY_RANK[config.rules[rule.id]?.severity ?? rule.severity] ?? 0) >= minRank;
+      });
 
       const bySeverity: Record<string, number> = {};
       const byCategory: Record<string, number> = {};

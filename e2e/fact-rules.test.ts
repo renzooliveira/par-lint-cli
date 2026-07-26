@@ -47,4 +47,19 @@ describe('Fact rules E2E', () => {
     // with itself, and a consumer reading either one is right.
     expect(report.summary.total_abstentions).toBe(0);
   });
+
+  // An abstention carries no category or severity of its own — both belong to
+  // the rule that abstained. Without reading them back, a scan narrowed to
+  // another category or to errors alone still ships this one.
+  it('drops abstentions that the category and severity filters exclude', { timeout: 20000 }, () => {
+    const byCategory: Report = JSON.parse(
+      run(`review --target "${FIXTURE}" --json --no-cache --category arch`),
+    );
+    const bySeverity: Report = JSON.parse(
+      run(`review --target "${FIXTURE}" --json --no-cache --severity error`),
+    );
+
+    expect(byCategory.abstentions).toEqual([]);
+    expect(bySeverity.abstentions).toEqual([]);
+  });
 });
