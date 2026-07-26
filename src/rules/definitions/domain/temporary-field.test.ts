@@ -88,6 +88,39 @@ describe('domain/temporary-field', () => {
     expect(findings).toEqual([]);
   });
 
+  // An accessor runs on every read, so the value a backing field holds outlives
+  // any single call to it. A local variable would be rebuilt each access, which
+  // is a different lifetime, not the same code written shorter.
+  it('ignores a backing field a getter reads', async () => {
+    const { findings } = await evaluateSource([
+      'class ResourceHolder {',
+      '  resource = createOnce();',
+      '',
+      '  get current() {',
+      '    return this.resource;',
+      '  }',
+      '}',
+      '',
+    ].join('\n'));
+
+    expect(findings).toEqual([]);
+  });
+
+  it('ignores a backing field a setter writes', async () => {
+    const { findings } = await evaluateSource([
+      'class ResourceHolder {',
+      '  resource: string;',
+      '',
+      '  set current(value: string) {',
+      '    this.resource = value;',
+      '  }',
+      '}',
+      '',
+    ].join('\n'));
+
+    expect(findings).toEqual([]);
+  });
+
   it('ignores lifecycle/subscription fields', async () => {
     const { findings } = await evaluateSource([
       'class MyComponent {',

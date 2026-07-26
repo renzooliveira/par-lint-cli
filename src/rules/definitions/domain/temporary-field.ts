@@ -23,6 +23,14 @@ const INJECTOR_CALLS = new Set(['inject']);
 const SELF_ROOT = 'this';
 
 /**
+ * Members that are no single method to move a field into. A constructor fills the
+ * field for the whole life of the object, and an accessor runs again on every
+ * read or write — a local variable in either would be rebuilt each call, which is
+ * a different lifetime rather than the same code written shorter.
+ */
+const NON_METHOD_MEMBERS = new Set<FunctionFact['kind']>(['constructor', 'getter', 'setter']);
+
+/**
  * Climbs out of closures. A callback runs on behalf of the function that declares
  * it, so the frame that counts is the one that owns it — otherwise two callbacks
  * in one method read as two methods using the field. A member of a class is
@@ -86,7 +94,7 @@ export const temporaryFieldRule: FactRule = {
 
       if (usedOutsideMembers || users.size !== 1) return [];
       const [only] = [...users.values()];
-      if (only!.kind === 'constructor') return [];
+      if (NON_METHOD_MEMBERS.has(only!.kind)) return [];
 
       return [createFinding({
         rule_id: 'domain/temporary-field',
