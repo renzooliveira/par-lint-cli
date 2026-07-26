@@ -140,6 +140,12 @@ export const reviewCommand = new Command('review')
       }
 
       report.findings = filtered;
+      // An abstention is a result of the scan like a finding is, so a run
+      // narrowed to one rule that still carries another rule's abstention is
+      // not the scan that was asked for.
+      if (ruleFilter) {
+        report.abstentions = report.abstentions.filter((a) => ruleFilter.has(a.rule_id));
+      }
 
       report.summary.total_findings = report.findings.length;
       report.summary.by_severity = {};
