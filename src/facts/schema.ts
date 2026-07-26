@@ -74,6 +74,13 @@ export interface RefFact {
   /** Enclosing function, or null when the access sits at file scope. */
   functionId: string | null;
   /**
+   * Class whose body contains the access, or null outside every class. The
+   * enclosing function does not answer this — a field initializer holds an arrow
+   * no class owns — and without it two classes declaring the same field name
+   * read as one.
+   */
+  classId: string | null;
+  /**
    * Root of the access chain. The implicit receiver is normalized to `this`
    * whatever the source language calls it, so own access stays countable
    * against foreign access.

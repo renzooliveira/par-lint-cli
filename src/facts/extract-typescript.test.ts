@@ -403,6 +403,26 @@ describe('facts/extract-typescript refs', () => {
     ]);
   });
 
+  // The function an access sits in does not say which class it belongs to: a
+  // field initializer holds an arrow no class owns, and a same-named field in a
+  // second class would be indistinguishable from the first one's.
+  it('attributes each ref to the class whose body contains it', async () => {
+    const store = await extract(
+      `class First {\n  temp: string;\n\n  process() {\n    this.temp = "done";\n  }\n}\n\nclass Second {\n  temp = "other";\n  readTemp = () => this.temp;\n}\n`,
+    );
+
+    expect(store.refs.map((ref) => ({ prop: ref.prop, classId: ref.classId }))).toEqual([
+      { prop: 'temp', classId: 'c0' },
+      { prop: 'temp', classId: 'c1' },
+    ]);
+  });
+
+  it('leaves an access outside any class without a class', async () => {
+    const store = await extract(`function send(p: P) {\n  return p.id;\n}\n`);
+
+    expect(store.refs).toMatchObject([{ prop: 'id', classId: null }]);
+  });
+
   it('still records an access nested inside a call argument', async () => {
     const store = await extract(`function send(p: P) {\n  return emit(p.id);\n}\n`);
 

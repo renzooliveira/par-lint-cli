@@ -192,6 +192,12 @@ interface Tables {
 interface Scope {
   /** Id of the class whose body the walk is directly inside. */
   owner: string | null;
+  /**
+   * Id of the class the walk is anywhere inside. Unlike `owner` it survives every
+   * boundary but another class, because what it answers is where the code is
+   * written, not which member declares it.
+   */
+  enclosingClass: string | null;
   /** Binding name to lend to an anonymous function held by a declarator. */
   hint: string | null;
   functionId: string | null;
@@ -256,7 +262,12 @@ function rootOf(node: AstNode): string | null {
  * makes fluent code look like a Demeter violation. The chain below the call is
  * left unconsumed, so it is measured on its own as the separate access it is.
  */
-function toRefFact(node: AstNode, functionId: string | null, consumed: Set<string>): RefFact | null {
+function toRefFact(
+  node: AstNode,
+  functionId: string | null,
+  classId: string | null,
+  consumed: Set<string>,
+): RefFact | null {
   let current = node;
   let prop = '';
   let terminal = '';
@@ -280,6 +291,7 @@ function toRefFact(node: AstNode, functionId: string | null, consumed: Set<strin
 
   return {
     functionId,
+    classId,
     root,
     prop,
     terminal,
@@ -342,6 +354,7 @@ function walk(node: AstNode, scope: Scope, state: State): void {
     const classFact = toClassFact(node, tables.classes.length);
     tables.classes.push(classFact);
     next.owner = classFact.id;
+    next.enclosingClass = classFact.id;
   }
 
   if (nodeKind === FIELD_KIND && scope.owner) {
@@ -356,7 +369,7 @@ function walk(node: AstNode, scope: Scope, state: State): void {
   }
 
   if (nodeKind === MEMBER_KIND && !state.consumed.has(rangeKey(node))) {
-    const ref = toRefFact(node, scope.functionId, state.consumed);
+    const ref = toRefFact(node, scope.functionId, scope.enclosingClass, state.consumed);
     if (ref) tables.refs.push(ref);
   }
 
@@ -377,7 +390,11 @@ export async function extractTypescriptFacts(filePath: string, cwd: string): Pro
   const tables: Tables = { functions: [], params: [], classes: [], fields: [], refs: [] };
 
   if (root) {
-    walk(root, { owner: null, hint: null, functionId: null }, { tables, consumed: new Set() });
+    walk(
+      root,
+      { owner: null, enclosingClass: null, hint: null, functionId: null },
+      { tables, consumed: new Set() },
+    );
   }
 
   return {
