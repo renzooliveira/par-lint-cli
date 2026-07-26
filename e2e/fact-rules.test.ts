@@ -20,7 +20,7 @@ function run(args: string): string {
 interface Report {
   findings: { rule_id: string }[];
   abstentions: { rule_id: string; reason: string }[];
-  summary: { total_abstentions: number };
+  summary: { total_abstentions: number; by_confidence_band: Record<string, number> };
 }
 
 describe('Fact rules E2E', () => {
@@ -61,5 +61,16 @@ describe('Fact rules E2E', () => {
 
     expect(byCategory.abstentions).toEqual([]);
     expect(bySeverity.abstentions).toEqual([]);
+  });
+
+  // The confidence bands are read as a description of the findings shipped in
+  // the same report, so a count that survives the filter describes findings the
+  // consumer cannot see.
+  it('counts the confidence bands over the findings the filter left', { timeout: 20000 }, () => {
+    const report: Report = JSON.parse(
+      run(`review --target "${FIXTURE}" --json --no-cache --rule domain/law-of-demeter`),
+    );
+
+    expect(report.summary.by_confidence_band).toEqual({ confident_positive: 1 });
   });
 });

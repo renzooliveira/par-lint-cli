@@ -156,21 +156,25 @@ export const reviewCommand = new Command('review')
       const bySeverity: Record<string, number> = {};
       const byCategory: Record<string, number> = {};
       const byStatus: Record<string, number> = {};
+      const byConfidenceBand: Record<string, number> = {};
       for (const f of report.findings) {
         bySeverity[f.severity] = (bySeverity[f.severity] ?? 0) + 1;
         byCategory[f.category] = (byCategory[f.category] ?? 0) + 1;
         byStatus[f.status] = (byStatus[f.status] ?? 0) + 1;
+        byConfidenceBand[f.confidence_band] = (byConfidenceBand[f.confidence_band] ?? 0) + 1;
       }
 
       // Counting once, from the lists as they ended up, is what keeps the
-      // summary from outliving the filtering that produced them.
+      // summary from outliving the filtering that produced them. Rebuilt whole
+      // rather than spread over: a field carried across is a field that still
+      // describes findings the filter removed.
       report.summary = {
-        ...report.summary,
         total_findings: report.findings.length,
         total_abstentions: report.abstentions.length,
         by_severity: bySeverity,
         by_category: byCategory,
         by_status: byStatus,
+        by_confidence_band: byConfidenceBand,
       };
 
       report.diff.new_findings = report.findings.filter((f) => f.status === 'new').map((f) => f.finding_id);
