@@ -1,83 +1,157 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { temporaryFieldRule } from './temporary-field.js';
+import { categorizeFile } from '../../../discovery/categorizer.js';
 import { parLintConfigSchema } from '../../../config/schema.js';
-import type { CategorizedFile } from '../../../discovery/categorizer.js';
-
-vi.mock('../../../adapters/ast-grep.js', () => ({
-  readSource: vi.fn(),
-}));
-
-import { readSource } from '../../../adapters/ast-grep.js';
-const mockedRead = vi.mocked(readSource);
+import { getFactStore, clearFactStoreCache } from '../../../facts/store.js';
+import { createFactQuery } from '../../../facts/query.js';
+import type { FactRuleResult } from '../../../facts/rule.js';
 
 const config = parLintConfigSchema.parse({ project: { name: 'test' } });
-const file: CategorizedFile = { path: 'src/app/order.service.ts', tags: ['is_typescript'] };
+const dirs: string[] = [];
+
+async function evaluateSource(source: string): Promise<FactRuleResult> {
+  const dir = await mkdtemp(path.join(tmpdir(), 'temporary-field-'));
+  await writeFile(path.join(dir, 'order.service.ts'), source, 'utf-8');
+  dirs.push(dir);
+  const store = await getFactStore('order.service.ts', dir);
+
+  return temporaryFieldRule.evaluate({
+    store,
+    query: createFactQuery(store),
+    file: categorizeFile('order.service.ts'),
+    config,
+  });
+}
 
 describe('domain/temporary-field', () => {
+  afterEach(async () => {
+    clearFactStoreCache();
+    await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+  });
+
   it('detects field used in only one method', async () => {
-    mockedRead.mockResolvedValue(`
-class OrderService {
-  tempResult: string;
+    const { findings } = await evaluateSource([
+      'class OrderService {',
+      '  tempResult: string;',
+      '',
+      '  process() {',
+      '    this.tempResult = "done";',
+      '    console.log(this.tempResult);',
+      '  }',
+      '',
+      '  other() {',
+      '    console.log("no field usage");',
+      '  }',
+      '}',
+      '',
+    ].join('\n'));
 
-  process() {
-    this.tempResult = 'done';
-    console.log(this.tempResult);
-  }
-
-  other() {
-    console.log('no field usage');
-  }
-}
-`);
-    const findings = await temporaryFieldRule.run(file, config, '/tmp');
     expect(findings).toHaveLength(1);
     expect(findings[0]!.message).toContain('tempResult');
     expect(findings[0]!.message).toContain('process');
   });
 
   it('ignores field used in multiple methods', async () => {
-    mockedRead.mockResolvedValue(`
-class OrderService {
-  count: number;
+    const { findings } = await evaluateSource([
+      'class OrderService {',
+      '  count: number;',
+      '',
+      '  increment() {',
+      '    this.count++;',
+      '  }',
+      '',
+      '  getCount() {',
+      '    return this.count;',
+      '  }',
+      '}',
+      '',
+    ].join('\n'));
 
-  increment() {
-    this.count++;
-  }
-
-  getCount() {
-    return this.count;
-  }
-}
-`);
-    const findings = await temporaryFieldRule.run(file, config, '/tmp');
-    expect(findings).toHaveLength(0);
+    expect(findings).toEqual([]);
   });
 
   it('ignores field used only in constructor', async () => {
-    mockedRead.mockResolvedValue(`
-class OrderService {
-  name: string;
+    const { findings } = await evaluateSource([
+      'class OrderService {',
+      '  name: string;',
+      '',
+      '  constructor() {',
+      '    this.name = "default";',
+      '  }',
+      '}',
+      '',
+    ].join('\n'));
 
-  constructor() {
-    this.name = 'default';
-  }
-}
-`);
-    const findings = await temporaryFieldRule.run(file, config, '/tmp');
-    expect(findings).toHaveLength(0);
+    expect(findings).toEqual([]);
   });
 
   it('ignores lifecycle/subscription fields', async () => {
-    mockedRead.mockResolvedValue(`
-class MyComponent {
-  subscription: Subscription;
+    const { findings } = await evaluateSource([
+      'class MyComponent {',
+      '  subscription: Subscription;',
+      '',
+      '  ngOnInit() {',
+      '    this.subscription = this.svc.get().subscribe();',
+      '  }',
+      '}',
+      '',
+    ].join('\n'));
 
-  ngOnInit() {
-    this.subscription = this.svc.get().subscribe();
-  }
-}
-`);
-    const findings = await temporaryFieldRule.run(file, config, '/tmp');
-    expect(findings).toHaveLength(0);
+    expect(findings).toEqual([]);
+  });
+
+  // A dependency was handed to the class, so it is not a local variable waiting
+  // to happen — even when a single method is the only one asking for it.
+  it('ignores a field the injector handed to the class', async () => {
+    const { findings } = await evaluateSource([
+      'class OrderService {',
+      '  private repo = inject(OrderRepository);',
+      '',
+      '  load(id: string) {',
+      '    return this.repo.find(id);',
+      '  }',
+      '}',
+      '',
+    ].join('\n'));
+
+    expect(findings).toEqual([]);
+  });
+
+  // A field read while another field is being built takes part in constructing
+  // the class, and a local variable could not — so this is not the single-method
+  // shape the rule is after, whatever the closure holding it is called.
+  it('ignores a field another field initializer reads', async () => {
+    const { findings } = await evaluateSource([
+      'class CounterComponent {',
+      '  count = signal(0);',
+      '  double = computed(() => this.count() * 2);',
+      '}',
+      '',
+    ].join('\n'));
+
+    expect(findings).toEqual([]);
+  });
+
+  // Two closures inside one method are still that one method using the field —
+  // which is what reading the enclosing function is for.
+  it('counts uses inside closures as uses of the method that declares them', async () => {
+    const { findings } = await evaluateSource([
+      'class OrderService {',
+      '  totals: number[] = [];',
+      '',
+      '  process(orders: Order[]) {',
+      '    orders.forEach((order) => this.totals.push(order.total));',
+      '    orders.forEach((order) => this.totals.push(order.tax));',
+      '  }',
+      '}',
+      '',
+    ].join('\n'));
+
+    expect(findings).toHaveLength(1);
+    expect(findings[0]!.message).toContain('totals');
+    expect(findings[0]!.message).toContain('process');
   });
 });

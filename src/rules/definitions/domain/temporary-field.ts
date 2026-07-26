@@ -1,109 +1,103 @@
-import type { RuleDefinition } from '../../../engine/runner.js';
-import { readSource } from '../../../adapters/ast-grep.js';
+import type { FactRule } from '../../../facts/rule.js';
+import type { FactQuery } from '../../../facts/query.js';
+import type { FunctionFact } from '../../../facts/schema.js';
 import { createFinding } from '../../../engine/finding.js';
 
-const FIELD_DECL_RE = /^\s*(?:private\s+|protected\s+|public\s+|readonly\s+)*(\w+)\s*[?!]?\s*[:=]/;
-const THIS_ACCESS_RE = /this\.(\w+)/g;
-const METHOD_START_RE = /^\s*(?:async\s+)?(?:public\s+|private\s+|protected\s+)?(\w+)\s*\([^)]*\)\s*[:{]/;
-const CONSTRUCTOR_RE = /^\s*constructor\s*\(/;
-const SKIP_FIELDS = new Set(['subscription', 'destroy$', 'unsubscribe', 'destroyRef']);
-const INJECT_RE = /\binject\s*\(/;
+/**
+ * Fields whose lifetime is the component's, not a method's. They are written in
+ * one place and torn down in another, so the single-use shape this rule looks
+ * for describes them without them being the mistake it describes.
+ */
+const LIFECYCLE_FIELDS = new Set(['subscription', 'destroy$', 'unsubscribe', 'destroyRef']);
 
-export const temporaryFieldRule: RuleDefinition = {
+/**
+ * Calls that hand a dependency to the class instead of building a value in it. A
+ * field the injector filled is not a local variable waiting to happen, however
+ * few methods ask for it.
+ */
+const INJECTOR_CALLS = new Set(['inject']);
+
+/** The receiver the extractor normalizes every implicit access to. */
+const SELF_ROOT = 'this';
+
+/**
+ * Climbs out of closures. A callback runs on behalf of the function that declares
+ * it, so the frame that counts is the outermost one — otherwise two callbacks in
+ * one method read as two methods using the field.
+ */
+function owningFunction(query: FactQuery, functionId: string | null): FunctionFact | null {
+  let current = functionId ? query.byFunction(functionId)?.function ?? null : null;
+
+  while (current?.parentId) {
+    current = query.byFunction(current.parentId)?.function ?? null;
+  }
+
+  return current;
+}
+
+export const temporaryFieldRule: FactRule = {
   id: 'domain/temporary-field',
-  version: '1.0.0',
+  version: '2.0.0',
   category: 'domain',
   severity: 'info',
-  description: 'Detects class fields used only within a single method',
+  evidence_class: 'structural',
   principle: 'A field used in only one method should be a local variable',
   applicable_to: ['is_typescript'],
+  // Declarations and accesses are both counted, so there is no target this rule
+  // sees without being able to decide about it.
+  abstains_on: [],
 
-  async run(file, _config, cwd) {
-    if (!file.path.endsWith('.ts') || file.path.endsWith('.spec.ts') || file.path.endsWith('.test.ts')) return [];
+  evaluate({ store, query, file }) {
+    if (file.tags.includes('is_test')) return { findings: [], abstentions: [] };
 
-    const source = await readSource(file.path, cwd);
-    const lines = source.split('\n');
+    const findings = store.fields.flatMap((field) => {
+      if (LIFECYCLE_FIELDS.has(field.name)) return [];
+      if (field.initCall && INJECTOR_CALLS.has(field.initCall)) return [];
 
-    let inClass = false;
-    const fieldLines = new Map<string, number>();
-    const fieldUsage = new Map<string, Set<string>>();
-    let currentMethod = '';
-    let braceDepth = 0;
+      const users = new Map<string, FunctionFact>();
+      let usedOutsideMembers = false;
+      for (const ref of store.refs) {
+        if (ref.root !== SELF_ROOT || ref.prop !== field.name) continue;
 
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i]!;
-
-      if (/^\s*(?:export\s+)?class\s+/.test(line)) {
-        inClass = true;
-        braceDepth = 0;
-      }
-
-      if (!inClass) continue;
-
-      for (const ch of line) {
-        if (ch === '{') braceDepth++;
-        if (ch === '}') braceDepth--;
-      }
-
-      if (braceDepth <= 0) {
-        inClass = false;
-        continue;
-      }
-
-      if (CONSTRUCTOR_RE.test(line)) {
-        currentMethod = 'constructor';
-      } else {
-        const methodMatch = line.match(METHOD_START_RE);
-        if (methodMatch) {
-          currentMethod = methodMatch[1]!;
+        const fn = owningFunction(query, ref.functionId);
+        if (fn?.owner === field.classId) {
+          users.set(fn.id, fn);
+          continue;
         }
+
+        // A frame that is no member of any class — an arrow held by another
+        // field, a function at file scope — means the field takes part in
+        // building the class, and a local variable could not do that. A frame
+        // owned by a different class is another field of the same name, and says
+        // nothing about this one.
+        if (!fn?.owner) usedOutsideMembers = true;
       }
 
-      if (!currentMethod && braceDepth === 1) {
-        const fieldMatch = line.match(FIELD_DECL_RE);
-        if (fieldMatch && !SKIP_FIELDS.has(fieldMatch[1]!) && !INJECT_RE.test(line)) {
-          fieldLines.set(fieldMatch[1]!, i + 1);
-        }
-      }
+      if (usedOutsideMembers || users.size !== 1) return [];
+      const [only] = [...users.values()];
+      if (only!.kind === 'constructor') return [];
 
-      if (currentMethod) {
-        THIS_ACCESS_RE.lastIndex = 0;
-        let match: RegExpExecArray | null;
-        while ((match = THIS_ACCESS_RE.exec(line)) !== null) {
-          const field = match[1]!;
-          if (!fieldUsage.has(field)) fieldUsage.set(field, new Set());
-          fieldUsage.get(field)!.add(currentMethod);
-        }
-      }
-    }
-
-    const findings: ReturnType<typeof createFinding>[] = [];
-
-    for (const [field, line] of fieldLines) {
-      const methods = fieldUsage.get(field);
-      if (!methods || methods.size !== 1) continue;
-      const onlyMethod = [...methods][0]!;
-      if (onlyMethod === 'constructor') continue;
-
-      findings.push(createFinding({
+      return [createFinding({
         rule_id: 'domain/temporary-field',
+        rule_version: '2.0.0',
         file: file.path,
-        line,
+        line: field.line,
         severity: 'info',
-        message: `Field '${field}' is only used in method '${onlyMethod}'. Consider making it a local variable.`,
+        evidence_class: 'structural',
+        message: `Field '${field.name}' is only used in method '${only!.name}'. Consider making it a local variable.`,
         source_principle: 'A field used in only one method should be a local variable',
         category: 'domain',
         fix_complexity: 'S',
         evidence_trail: [{
-          tool: 'regex.temporaryField',
-          query: { file: file.path },
-          result: { field, usedInMethod: onlyMethod },
+          tool: 'facts.fields',
+          query: { file: file.path, field: field.name },
+          result: { line: field.line, usedInMethod: only!.name },
           timestamp: new Date().toISOString(),
           cache_hit: false,
         }],
-      }));
-    }
+      })];
+    });
 
-    return findings;
+    return { findings, abstentions: [] };
   },
 };

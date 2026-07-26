@@ -263,7 +263,6 @@ export const ALL_RULES: RuleDefinition[] = [
   hardcodedTextRule,
   dataClumpsRule,
   middleManRule,
-  temporaryFieldRule,
   noCrossSliceImportRule,
   mixedConcernsInDirectoryRule,
   wrongLifecycleRule,
@@ -302,4 +301,5 @@ export const ALL_RULES: RuleDefinition[] = [
 export const ALL_FACT_RULES: FactRule[] = [
   primitiveObsessionRule,
   lawOfDemeterRule,
+  temporaryFieldRule,
 ];
