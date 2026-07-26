@@ -1,0 +1,58 @@
+import { describe, it, expect, afterEach } from 'vitest';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { clearAstCache } from '../adapters/ast-grep.js';
+import { getFactStore, clearFactStoreCache } from './store.js';
+
+const ONE_FUNCTION = `function first(): void {}\n`;
+const TWO_FUNCTIONS = `function first(): void {}\nfunction second(): void {}\n`;
+
+describe('facts/store caching', () => {
+  let dir: string;
+
+  afterEach(async () => {
+    clearAstCache();
+    clearFactStoreCache();
+    if (dir) await rm(dir, { recursive: true, force: true });
+  });
+
+  it('serves the same store while the content hash holds', async () => {
+    dir = await mkdtemp(path.join(tmpdir(), 'facts-store-'));
+    await writeFile(path.join(dir, 'sample.ts'), ONE_FUNCTION, 'utf-8');
+
+    const first = await getFactStore('sample.ts', dir);
+    const second = await getFactStore('sample.ts', dir);
+
+    expect(second).toBe(first);
+  });
+
+  // The parse cache is cleared once per run; the fact cache is not, so a store
+  // survives across runs and is discarded only when the file itself changes.
+  it('re-extracts once the content changes', async () => {
+    dir = await mkdtemp(path.join(tmpdir(), 'facts-store-'));
+    await writeFile(path.join(dir, 'sample.ts'), ONE_FUNCTION, 'utf-8');
+
+    const before = await getFactStore('sample.ts', dir);
+    expect(before.functions).toHaveLength(1);
+
+    await writeFile(path.join(dir, 'sample.ts'), TWO_FUNCTIONS, 'utf-8');
+    clearAstCache();
+
+    const after = await getFactStore('sample.ts', dir);
+    expect(after).not.toBe(before);
+    expect(after.functions.map((fn) => fn.name)).toEqual(['first', 'second']);
+  });
+
+  it('clearFactStoreCache drops what was cached', async () => {
+    dir = await mkdtemp(path.join(tmpdir(), 'facts-store-'));
+    await writeFile(path.join(dir, 'sample.ts'), ONE_FUNCTION, 'utf-8');
+
+    const before = await getFactStore('sample.ts', dir);
+    clearFactStoreCache();
+    const after = await getFactStore('sample.ts', dir);
+
+    expect(after).not.toBe(before);
+    expect(after.functions).toEqual(before.functions);
+  });
+});
