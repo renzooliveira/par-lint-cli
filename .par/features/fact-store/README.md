@@ -288,19 +288,55 @@ estabeleceu na fase 2:
 | `FunctionFact.parentId` | um `this.x` escrito dentro de closure perdia o método a que pertence | sobe até o frame que a classe declara antes de contar |
 | `FieldFact.initCall` | campo que o injetor preencheu era indistinguível de campo que a classe constrói | perdoa `inject(...)` |
 | `FieldFact.decorators` | campo que o framework lê pelo decorator não pode virar variável local | qualquer decorator encerra a questão |
+| `RefFact.classId` | acesso escrito em outra classe era indistinguível de acesso à classe julgada | só conta a referência que a classe do campo contém |
 
-**Medido em `fixtures/`: 19 → 28 achados.** Saíram três, os três falsos positivos: dois em que o
-regex de declaração de método casou `for (…) {` e `if (…) {`, reportando um campo como "usado no
-método `for`", e um campo (`_count`) que alimenta outro campo (`count = this._count.asReadonly()`) e
-por isso nunca poderia ser local. Entraram dez, todos de cegueira da varredura por linha: campo
-declarado **depois** do primeiro método era invisível (o laço só reconhecia declaração enquanto
-nenhum método tinha sido visto) e campo cujo nome carrega `$` não casava o regex de declaração —
-`action$`, `state$`, `users$`. O achado em `@HostBinding('class.active') isActive` apareceu e foi
-removido pelo terceiro fato, não por exceção ad-hoc.
+**Medido em `fixtures/`: 19 → 28 achados.** Comparando por `arquivo:linha`, **saiu um** alvo: o campo
+`_count`, que alimenta outro campo (`count = this._count.asReadonly()`) e por isso nunca poderia ser
+local. **Entraram dez**, todos de cegueira da varredura por linha: campo declarado **depois** do
+primeiro método era invisível (o laço só reconhecia declaração enquanto nenhum método tinha sido
+visto) e campo cujo nome carrega `$` não casava o regex de declaração — `action$`, `state$`,
+`users$`. Outros **dois seguem reportados nas mesmas linhas com a mensagem corrigida**: o regex de
+declaração de método casava `for (…) {` e `if (…) {`, então `taskMap` era "usado no método `for`" e
+`orders` "no método `if`" — hoje são `enrichTasks` e `filterOrders`. O achado em
+`@HostBinding('class.active') isActive` apareceu e foi removido pelo terceiro fato, não por exceção
+ad-hoc.
 
 O `SKIP_FIELDS` da regra virou `skip_fields` na configuração, com os quatro nomes de hoje como
 default (D4). O invariante de registro está no teste de integração: 145 regras clássicas + 3 fact
 rules — a soma é o que tem de continuar inteira.
+
+**A rodada 7 devolveu REJECT com seis achados, todos confirmados por sonda antes de qualquer
+correção.** Os quatro de comportamento nasceram do mesmo lugar: a regra passou a ler fatos, mas
+ainda perguntava a eles menos do que precisava saber.
+
+8. **A subida por closures parava tarde demais** (`4f9f05c`). `owningFunction` subia até o frame mais
+   externo, então uma classe escrita dentro de uma fábrica tinha todo método lido como a própria
+   fábrica — um frame que classe nenhuma declara, o que a regra trata como construção e nunca
+   reporta. Parar no primeiro frame que uma classe declara (`!current.owner` no laço) preserva o caso
+   que o `parentId` existia para resolver: a closure dentro do método continua subindo até ele.
+9. **O injetor alcançado pelo namespace escapava** (`2ade40e`). `initCall` guarda o callee inteiro,
+   então `core.inject(Repo)` gravava `core.inject` e não casava o conjunto `{inject}` — o regex
+   anterior, `/\binject\s*\(/`, aceitava a forma. Comparar o último segmento devolve o que o fato
+   sempre soube.
+10. **Getter e setter contavam como método** (`b6d1152`). Só o construtor era reconhecido como membro
+    em que um campo não vira variável local, mas um accessor roda de novo a cada leitura: a local
+    seria reconstruída em cada acesso, o que é outro tempo de vida, não o mesmo código mais curto.
+11. **Uma classe vizinha silenciava a outra** (`0d0ac46` + `0d09a51`). Os `refs` casavam só por nome,
+    então o inicializador de campo de uma segunda classe — `readTemp = () => this.tempResult` — subia
+    para um frame sem dono e ligava o bail de construção do campo da **primeira** classe. O fato novo
+    `RefFact.classId` responde onde o acesso está escrito, que é diferente de qual membro o declara,
+    e o `enclosingClass` do walk sobrevive a toda fronteira menos outra classe.
+
+Os dois achados restantes eram de prova e de registro, não de comportamento: o teste do bail de
+construção não o matava por mutação (o campo já não tinha usuário nenhum, então o guard nunca era o
+responsável — hoje o caso tem um método usando o campo, e remover `usedOutsideMembers ||` deixa o
+teste vermelho), e o parágrafo da medição acima contava como falso positivo removido dois achados que
+seguem reportados nas mesmas linhas, com a mensagem corrigida.
+
+**Efeito das correções na medição de `fixtures/`: nenhum** — os 28 achados são os mesmos, arquivo por
+arquivo e linha por linha. Nenhum fixture tem classe dentro de função, accessor sobre backing field,
+`inject` namespaceado ou duas classes com campo homônimo; o que as correções fecham são casos que a
+suíte agora cobre e o corpus não continha.
 
 ### Fase 4 — DSL declarativa (4.5)
 
