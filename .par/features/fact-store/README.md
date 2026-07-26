@@ -167,6 +167,18 @@ convém creditá-lo só a uma: os acessos que a dobra de cadeia descartava e que
 (o revisor mediu essa parcela em 354 `refs` no snapshot da rodada 2), e os fatos do próprio código
 que os consertos acrescentaram a `src/` — o extrator cresceu, e ele também é medido.
 
+**Dívida deixada em aberto** — dois limites do extrator verificados por sonda na 3ª rodada de review
+e conscientemente não corrigidos, porque nenhuma regra da fase 2 depende deles:
+
+1. **Expressão de classe não produz `ClassFact`.** `const C = class Named { m() {} }` sai com
+   `classes: []` e `m` com `owner: null`, porque o walk só reconhece `class_declaration`. Quem
+   consultar classes precisa saber que uma classe atribuída a um binding é invisível ao store.
+2. **`(a, b).x` e `import('pkg').x` não produzem `ref`.** `rootOf` não nomeia sujeito para o
+   operando de `sequence_expression` nem para a raiz de um import dinâmico, e o acesso é descartado
+   inteiro em vez de virar ref sem raiz. Há **uma ocorrência real** em `src/`
+   (`src/cli/commands/init.ts:27`, `await import('node:fs').then(...)`), cujo `.then` está fora das
+   4.581 `refs` da baseline — quando `law-of-demeter` migrar na fase 3, contará um acesso a menos ali.
+
 ### Fase 2 — Contrato e tiers (4.2)
 
 - `FactRule` registrável no `RuleRunner` ao lado de `RuleDefinition` (coexistência)

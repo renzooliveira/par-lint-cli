@@ -213,7 +213,8 @@ migrada — o contrato `FactRule` é o 4.2. Duas decisões abertas da spec fecha
 e store chaveado por hash de conteúdo, o que encaminha o item 2.4.
 
 Baseline de custo, medida sequencialmente sobre os 193 arquivos de `src/` (mediana de 3 corridas):
-**6.123 fatos, mediana de 1,68 ms por arquivo** (p95 6,12 ms, máximo 21,38 ms, 513 ms somados). O
+**6.123 fatos — dos quais 4.581 `refs` — e mediana de 1,68 ms por arquivo** (p95 6,12 ms, máximo
+21,38 ms, 513 ms somados). O
 risco declarado na spec é o crescimento desse custo conforme o schema se amplia; é contra estes
 números que as fases seguintes serão julgadas. A leitura foi refeita depois do review externo, que
 corrigiu a dobra de cadeia: o salto sobre os 5.505 iniciais mistura acessos recuperados com os fatos
