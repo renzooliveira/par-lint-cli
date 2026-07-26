@@ -1,0 +1,79 @@
+import { describe, it, expect, afterEach } from 'vitest';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { clearAstCache } from '../adapters/ast-grep.js';
+import { extractTypescriptFacts } from './extract-typescript.js';
+
+async function extract(source: string): Promise<Awaited<ReturnType<typeof extractTypescriptFacts>>> {
+  const dir = await mkdtemp(path.join(tmpdir(), 'facts-extract-'));
+  await writeFile(path.join(dir, 'sample.ts'), source, 'utf-8');
+  dirs.push(dir);
+  return extractTypescriptFacts('sample.ts', dir);
+}
+
+const dirs: string[] = [];
+
+describe('facts/extract-typescript functions', () => {
+  afterEach(async () => {
+    clearAstCache();
+    await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+  });
+
+  it('extracts a standalone function declaration', async () => {
+    const store = await extract(`export function foo(a: string, b: number): void {\n  return;\n}\n`);
+
+    expect(store.functions).toHaveLength(1);
+    expect(store.functions[0]).toMatchObject({
+      name: 'foo',
+      owner: null,
+      kind: 'function',
+      paramCount: 2,
+      line: 1,
+      endLine: 3,
+      lineCount: 3,
+    });
+  });
+
+  it('attributes a class method to its owner', async () => {
+    const store = await extract(`class Svc {\n  handle(input: string): void {}\n}\n`);
+
+    expect(store.functions).toHaveLength(1);
+    expect(store.functions[0]).toMatchObject({
+      name: 'handle',
+      owner: 'Svc',
+      kind: 'method',
+      paramCount: 1,
+    });
+  });
+
+  it('names an arrow function after the binding it is assigned to', async () => {
+    const store = await extract(`const double = (value: number) => value * 2;\n`);
+
+    expect(store.functions).toHaveLength(1);
+    expect(store.functions[0]).toMatchObject({
+      name: 'double',
+      owner: null,
+      kind: 'arrow',
+      paramCount: 1,
+    });
+  });
+
+  // Regression for D3: the line-based scan that rules use today loses every
+  // parameter after the first line break in the signature.
+  it('counts parameters identically for single-line and multi-line signatures', async () => {
+    const singleLine = await extract(`function build(a: string, b: number, c: boolean): void {}\n`);
+    const multiLine = await extract(
+      `function build(\n  a: string,\n  b: number,\n  c: boolean,\n): void {}\n`,
+    );
+
+    expect(singleLine.functions[0]?.paramCount).toBe(3);
+    expect(multiLine.functions[0]?.paramCount).toBe(3);
+  });
+
+  it('returns an empty table for a file without functions', async () => {
+    const store = await extract(`export const NAME = 'par-lint';\n`);
+
+    expect(store.functions).toEqual([]);
+  });
+});
