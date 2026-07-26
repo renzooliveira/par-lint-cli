@@ -8,7 +8,7 @@
  * entire point of extracting facts once.
  */
 
-export type FunctionKind = 'function' | 'method' | 'arrow' | 'constructor' | 'getter' | 'setter';
+export type FunctionKind = 'function' | 'method' | 'lambda' | 'constructor' | 'getter' | 'setter';
 
 export interface FunctionFact {
   id: string;

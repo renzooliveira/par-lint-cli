@@ -19,7 +19,8 @@ const FUNCTION_KINDS = new Map<string, FunctionKind>([
   ['function_declaration', 'function'],
   ['function_expression', 'function'],
   ['method_definition', 'method'],
-  ['arrow_function', 'arrow'],
+  // The grammar node is TypeScript's; the fact is the language-neutral concept.
+  ['arrow_function', 'lambda'],
 ]);
 
 const PARAMETER_KINDS = new Set(['required_parameter', 'optional_parameter']);

@@ -54,7 +54,7 @@ describe('facts/extract-typescript functions', () => {
     expect(store.functions[0]).toMatchObject({
       name: 'double',
       owner: null,
-      kind: 'arrow',
+      kind: 'lambda',
       paramCount: 1,
     });
   });
