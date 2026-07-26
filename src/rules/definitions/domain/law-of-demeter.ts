@@ -3,8 +3,12 @@ import { createFinding } from '../../../engine/finding.js';
 
 const MIN_CHAIN_DEPTH = 3;
 
-/** The receiver the store normalizes to: reaching into yourself is not a violation. */
-const SELF_ROOT = 'this';
+/**
+ * The receiver: reaching into yourself is not a violation. `this` is what the
+ * store normalizes to; `self` is the alias the source itself binds when a
+ * closure needs the receiver by another name.
+ */
+const SELF_ROOTS = new Set(['this', 'self']);
 
 /**
  * Roots nobody is expected to delegate through. Reaching into the platform is
@@ -45,7 +49,7 @@ export const lawOfDemeterRule: FactRule = {
     if (file.tags.includes('is_test')) return { findings: [], abstentions: [] };
 
     const deep = store.refs.filter(
-      (ref) => ref.depth >= MIN_CHAIN_DEPTH && ref.root !== SELF_ROOT && !AMBIENT_ROOTS.has(ref.root),
+      (ref) => ref.depth >= MIN_CHAIN_DEPTH && !SELF_ROOTS.has(ref.root) && !AMBIENT_ROOTS.has(ref.root),
     );
 
     const findings = deep.map((ref) => createFinding({

@@ -78,6 +78,17 @@ describe('domain/law-of-demeter', () => {
     expect(findings).toHaveLength(0);
   });
 
+  // An alias of the receiver is still the receiver: version 1.0 excluded `self`
+  // alongside `this`, and reaching into yourself is not the coupling this rule
+  // is about.
+  it('ignores a chain rooted in a `self` alias of the receiver', async () => {
+    const { findings } = await evaluateSource(
+      `export class C {\n  a = { b: { c: 1 } };\n  run() {\n    const self = this;\n    return self.a.b.c;\n  }\n}\n`,
+    );
+
+    expect(findings).toHaveLength(0);
+  });
+
   it('stays out of test files', async () => {
     const dir = await mkdtemp(path.join(tmpdir(), 'law-of-demeter-'));
     await writeFile(
