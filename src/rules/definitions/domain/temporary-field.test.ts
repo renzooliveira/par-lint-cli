@@ -198,4 +198,29 @@ describe('domain/temporary-field', () => {
     expect(findings[0]!.message).toContain('totals');
     expect(findings[0]!.message).toContain('process');
   });
+
+  // Climbing out of closures stops at the frame the class declares. A factory
+  // writes its class inside a function, and the methods of that class are still
+  // methods — reading past them would hide every field they use.
+  it('reports a field of a class declared inside a function', async () => {
+    const { findings } = await evaluateSource([
+      'function createProcessor() {',
+      '  class Processor {',
+      '    tempResult: string;',
+      '',
+      '    process() {',
+      '      this.tempResult = "done";',
+      '      console.log(this.tempResult);',
+      '    }',
+      '  }',
+      '',
+      '  return new Processor();',
+      '}',
+      '',
+    ].join('\n'));
+
+    expect(findings).toHaveLength(1);
+    expect(findings[0]!.message).toContain('tempResult');
+    expect(findings[0]!.message).toContain('process');
+  });
 });

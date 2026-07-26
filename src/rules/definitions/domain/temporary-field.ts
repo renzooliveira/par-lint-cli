@@ -23,13 +23,15 @@ const SELF_ROOT = 'this';
 
 /**
  * Climbs out of closures. A callback runs on behalf of the function that declares
- * it, so the frame that counts is the outermost one — otherwise two callbacks in
- * one method read as two methods using the field.
+ * it, so the frame that counts is the one that owns it — otherwise two callbacks
+ * in one method read as two methods using the field. A member of a class is
+ * already that frame, and climbing past it would read a factory's whole body as
+ * the single user of every field the class it writes declares.
  */
 function owningFunction(query: FactQuery, functionId: string | null): FunctionFact | null {
   let current = functionId ? query.byFunction(functionId)?.function ?? null : null;
 
-  while (current?.parentId) {
+  while (current?.parentId && !current.owner) {
     current = query.byFunction(current.parentId)?.function ?? null;
   }
 
