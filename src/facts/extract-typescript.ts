@@ -598,6 +598,11 @@ function walk(node: AstNode, scope: Scope, state: State): void {
     // the text the parameter is written as, and the two differ whenever the
     // signature takes its collaborators apart.
     parameters.forEach((param, position) => {
+      // A parameter that falls back to a default may hold what the signature
+      // reached for rather than anything the caller handed in. Leaving it
+      // unbound is what stops an assignment that mentions it from stating an
+      // outside origin, the same doubt the property modifier already answers to.
+      if (param.field('value')) return;
       for (const name of bindingNamesOf(param)) state.bound.set(`${id}:${name}`, facts[position]!);
     });
     // Only a method declaration is a member the class body declares. A field

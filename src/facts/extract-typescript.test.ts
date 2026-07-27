@@ -502,6 +502,33 @@ describe('facts/extract-typescript params', () => {
     expect(store.params).toMatchObject([{ name: 'svc', assignedTo: [] }]);
   });
 
+  // The doubt a default raises is the same however the member is filled: an
+  // assignment the body writes states no more about the origin than the property
+  // modifier does, so neither may credit the caller for what the signature built.
+  it('leaves a defaulted parameter the body assigns unassigned', async () => {
+    const store = await extract(
+      `class A {\n  private svc: S;\n  constructor(service: S = fallback()) {\n    this.svc = service;\n  }\n}\n`,
+    );
+
+    expect(store.params).toMatchObject([{ name: 'service', assignedTo: [] }]);
+  });
+
+  it('leaves a defaulted pattern the body assigns unassigned', async () => {
+    const store = await extract(
+      `class A {\n  private svc: S;\n  constructor({ service }: Deps = fallback()) {\n    this.svc = service;\n  }\n}\n`,
+    );
+
+    expect(store.params).toMatchObject([{ assignedTo: [] }]);
+  });
+
+  it('leaves a defaulted property parameter kept under a second name unassigned', async () => {
+    const store = await extract(
+      `class A {\n  private alias: S;\n  constructor(private service: S = fallback()) {\n    this.alias = service;\n  }\n}\n`,
+    );
+
+    expect(store.params).toMatchObject([{ name: 'service', assignedTo: [] }]);
+  });
+
   // The doubt is the defaulted binding's alone: the names beside it in the same
   // pattern are still handed in, and dropping them would cost real collaborators.
   it('keeps the names beside a defaulted binding in the same pattern', async () => {
