@@ -371,6 +371,27 @@ describe('facts/extract-typescript params', () => {
     expect(store.params).toMatchObject([{ name: 'service', assignedTo: ['reader', 'writer'] }]);
   });
 
+  // The signature declaring a member does not stop the body from keeping the
+  // same collaborator under a second name. Reading only the first leaves the
+  // methods reaching through the other looking like the class's own state.
+  it('records a member the body keeps beside the one the signature declares', async () => {
+    const store = await extract(
+      `class A {\n  private alias: S;\n  constructor(private primary: S) {\n    this.alias = primary;\n  }\n}\n`,
+    );
+
+    expect(store.params).toMatchObject([{ name: 'primary', assignedTo: ['primary', 'alias'] }]);
+  });
+
+  // One parameter taken apart hands in several collaborators, and each name in
+  // the pattern keeps its own. They all belong to the parameter that binds them.
+  it('records every member a taken-apart parameter is stored into', async () => {
+    const store = await extract(
+      `class A {\n  private reader: S;\n  private writer: S;\n  constructor({ reader, writer }: Deps) {\n    this.reader = reader;\n    this.writer = writer;\n  }\n}\n`,
+    );
+
+    expect(store.params).toMatchObject([{ assignedTo: ['reader', 'writer'] }]);
+  });
+
   // `??=` keeps the parameter only when the member is empty, so it states no
   // more than an assignment under an `if` does. Both are left unrecorded rather
   // than asserted, which costs a member the class may well have been handed.

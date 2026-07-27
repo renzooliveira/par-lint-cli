@@ -659,12 +659,16 @@ export async function extractTypescriptFacts(filePath: string, cwd: string): Pro
       { tables, consumed: new Set(), invoked: new Set(), stored, branches, shadowed, bound },
     );
 
+    // One parameter may fill several members: taken apart it hands in one per
+    // name, and declared as a property it can still be kept under a second name
+    // by the body. Each name adds to what the parameter already states rather
+    // than replacing it, and a member already there is not stated twice.
     for (const [functionId, byName] of stored) {
       for (const [name, members] of byName) {
         const param = bound.get(`${functionId}:${name}`);
-        if (!param || param.assignedTo.length > 0 || shadowed.get(functionId)?.has(name)) continue;
+        if (!param || shadowed.get(functionId)?.has(name)) continue;
 
-        param.assignedTo = members;
+        param.assignedTo = [...new Set([...param.assignedTo, ...members])];
       }
     }
 
