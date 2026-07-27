@@ -275,8 +275,8 @@ describe('facts/extract-typescript params', () => {
     const store = await extract(`function send(to: string, payload: Envelope): void {}\n`);
 
     expect(store.params).toEqual([
-      { functionId: 'f0', name: 'to', typeText: 'string', isPrimitive: true, position: 0, assignedTo: null },
-      { functionId: 'f0', name: 'payload', typeText: 'Envelope', isPrimitive: false, position: 1, assignedTo: null },
+      { functionId: 'f0', name: 'to', typeText: 'string', isPrimitive: true, position: 0, assignedTo: [] },
+      { functionId: 'f0', name: 'payload', typeText: 'Envelope', isPrimitive: false, position: 1, assignedTo: [] },
     ]);
   });
 
@@ -288,22 +288,51 @@ describe('facts/extract-typescript params', () => {
     const store = await extract(`class A {\n  constructor(private svc: Svc, readonly log: Log, plain: P) {}\n}\n`);
 
     expect(store.params).toMatchObject([
-      { name: 'svc', assignedTo: 'svc' },
-      { name: 'log', assignedTo: 'log' },
-      { name: 'plain', assignedTo: null },
+      { name: 'svc', assignedTo: ['svc'] },
+      { name: 'log', assignedTo: ['log'] },
+      { name: 'plain', assignedTo: [] },
     ]);
   });
 
   it('records the member an assignment stores the parameter into, under any name', async () => {
     const store = await extract(`class A {\n  private svc: Svc;\n  constructor(service: Svc) {\n    this.svc = service;\n  }\n}\n`);
 
-    expect(store.params).toMatchObject([{ name: 'service', assignedTo: 'svc' }]);
+    expect(store.params).toMatchObject([{ name: 'service', assignedTo: ['svc'] }]);
+  });
+
+  // One collaborator may be kept under two names, and keeping only the last of
+  // them loses the first: the methods reaching through it would read as the
+  // class's own state.
+  it('records every member a parameter is stored into', async () => {
+    const store = await extract(
+      `class A {\n  private reader: S;\n  private writer: S;\n  constructor(service: S) {\n    this.reader = service;\n    this.writer = service;\n  }\n}\n`,
+    );
+
+    expect(store.params).toMatchObject([{ name: 'service', assignedTo: ['reader', 'writer'] }]);
+  });
+
+  // `??=` keeps the parameter only when the member is empty, so it states no
+  // more than an assignment under an `if` does. Both are left unrecorded rather
+  // than asserted, which costs a member the class may well have been handed.
+  it('leaves a parameter kept only when the member is empty unassigned', async () => {
+    const store = await extract(`class A {\n  private svc: S;\n  constructor(service: S) {\n    this.svc ??= service;\n  }\n}\n`);
+
+    expect(store.params).toMatchObject([{ name: 'service', assignedTo: [] }]);
+  });
+
+  // The member has to be the class's own. `target.svc = service` fills
+  // something the class was handed, and reading it as the class's own member
+  // would invent a collaborator out of a write to a stranger.
+  it('does not record an assignment to a member of something else', async () => {
+    const store = await extract(`class A {\n  constructor(service: S, target: T) {\n    target.svc = service;\n  }\n}\n`);
+
+    expect(store.params).toMatchObject([{ name: 'service', assignedTo: [] }, { name: 'target', assignedTo: [] }]);
   });
 
   it('leaves a parameter the body never stores unassigned', async () => {
     const store = await extract(`class A {\n  private items: string[] = [];\n  constructor(items: string[]) {\n    this.reset();\n  }\n}\n`);
 
-    expect(store.params).toMatchObject([{ name: 'items', assignedTo: null }]);
+    expect(store.params).toMatchObject([{ name: 'items', assignedTo: [] }]);
   });
 
   it('keeps optional and defaulted parameters, with no type text when none is written', async () => {

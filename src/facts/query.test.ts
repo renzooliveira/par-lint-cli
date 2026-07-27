@@ -10,7 +10,7 @@ const STORE: FactStore = {
     { id: 'f1', name: 'clear', owner: 'c0', parentId: null, kind: 'method', line: 10, endLine: 11, paramCount: 0, lineCount: 2, statementCount: 1, branchCount: 0 },
   ],
   params: [
-    { functionId: 'f0', name: 'order', typeText: 'Order', isPrimitive: false, position: 0, assignedTo: null },
+    { functionId: 'f0', name: 'order', typeText: 'Order', isPrimitive: false, position: 0, assignedTo: [] },
   ],
   classes: [{ id: 'c0', name: 'Cart', line: 1, methodCount: 2, fieldCount: 1 }],
   fields: [{ classId: 'c0', name: 'items', typeText: 'Item[]', initCall: null, decorators: [], line: 2 }],

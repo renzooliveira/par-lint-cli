@@ -97,7 +97,7 @@ export const middleManRule: FactRule = {
       // itself may share a name with a parameter that never reaches it.
       const ctor = view.methods.find((fn) => fn.kind === 'constructor');
       const params = ctor ? query.byFunction(ctor.id)?.params ?? [] : [];
-      const handedOver = new Set(params.flatMap((param) => (param.assignedTo === null ? [] : [param.assignedTo])));
+      const handedOver = new Set(params.flatMap((param) => param.assignedTo));
       const fromCall = new Set(view.fields.filter((field) => field.initCall !== null).map((field) => field.name));
 
       let delegating = 0;

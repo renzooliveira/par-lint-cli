@@ -63,6 +63,12 @@ const BRANCH_KINDS = new Set([
 /** Operators that decide whether the right side runs at all. */
 const SHORT_CIRCUIT = new Set(['&&', '||', '??']);
 
+/** Patterns that bind several names at once instead of naming the parameter. */
+const BINDING_PATTERNS = new Set(['object_pattern', 'array_pattern']);
+
+/** Nodes inside a pattern that bind a name, as opposed to naming a property read. */
+const BINDING_NAME_KINDS = new Set(['identifier', 'shorthand_property_identifier_pattern']);
+
 /** Modifiers that make a parameter declare the member it fills, with no assignment written. */
 const PROPERTY_MODIFIERS = new Set(['accessibility_modifier', 'readonly', 'override_modifier']);
 
@@ -182,8 +188,30 @@ function toParamFact(node: AstNode, functionId: string, position: number): Param
     position,
     // A parameter the signature declares as a member is stored under its own
     // name, with no assignment to read anywhere in the body.
-    assignedTo: node.children().some((child) => PROPERTY_MODIFIERS.has(kindOf(child))) ? name : null,
+    assignedTo: node.children().some((child) => PROPERTY_MODIFIERS.has(kindOf(child))) ? [name] : [],
   };
+}
+
+/**
+ * Names a parameter introduces. Usually the one it is written as, but a
+ * signature that takes its collaborators apart introduces the names inside the
+ * pattern instead — and those are what the body's assignments mention. The key
+ * of a renamed property is not one of them: it names the field read, not the
+ * binding bound.
+ */
+function bindingNamesOf(node: AstNode): string[] {
+  const pattern = node.field('pattern');
+  if (!pattern) return [node.text()];
+  if (!BINDING_PATTERNS.has(kindOf(pattern))) return [pattern.text()];
+
+  const names: string[] = [];
+  const collect = (current: AstNode): void => {
+    if (BINDING_NAME_KINDS.has(kindOf(current))) names.push(current.text());
+    for (const child of current.children()) collect(child);
+  };
+  collect(pattern);
+
+  return names;
 }
 
 /**
@@ -289,6 +317,12 @@ interface Scope {
   /** Binding name to lend to an anonymous function held by a declarator. */
   hint: string | null;
   functionId: string | null;
+  /**
+   * Whether the walk is inside something the body decided to run. An assignment
+   * under a decision may not happen, so reading it as the member's origin would
+   * state as fact what the source leaves open.
+   */
+  decided: boolean;
 }
 
 interface State {
@@ -307,13 +341,21 @@ interface State {
    * the function, before the body that keeps them has been read, so the
    * assignments wait here until the whole file is walked.
    */
-  stored: Map<string, Map<string, string>>;
+  stored: Map<string, Map<string, string[]>>;
   /**
    * Decision points counted per function. Counting on the way down attributes
    * each one to the function whose body holds it, so a closure keeps its own
    * decisions instead of charging them to the method that declares it.
    */
   branches: Map<string, number>;
+  /**
+   * Names each function declares for itself. A local declaration takes the name
+   * over from the parameter, so an assignment mentioning it is not the
+   * parameter being kept.
+   */
+  shadowed: Map<string, Set<string>>;
+  /** Parameter each name in a function binds to, keyed `functionId:name`. */
+  bound: Map<string, ParamFact>;
 }
 
 /** Whether the node is a point where control takes one path or another. */
@@ -437,6 +479,7 @@ function walk(node: AstNode, scope: Scope, state: State): void {
   // no further: an object literal writes its methods with the same node a class
   // body does, so an owner that survived any other boundary would have a class
   // claiming members it never declared.
+  const baseKind = FUNCTION_KINDS.get(nodeKind);
   const next: Scope = {
     ...scope,
     // The binding name reaches only what the declarator directly holds, except
@@ -446,14 +489,22 @@ function walk(node: AstNode, scope: Scope, state: State): void {
     // anonymous something the source does name.
     hint: TRANSPARENT_KINDS.has(nodeKind) ? scope.hint : null,
     owner: nodeKind === 'class_body' ? scope.owner : null,
+    // A function starts out having decided nothing: the decisions taken to
+    // reach it are not decisions its own body takes.
+    decided: !baseKind && (scope.decided || isBranch(node, nodeKind)),
   };
-
-  const baseKind = FUNCTION_KINDS.get(nodeKind);
   if (baseKind) {
     const kind = nodeKind === METHOD_KIND ? methodKindOf(node) : baseKind;
     const id = `f${tables.functions.length}`;
     const parameters = parameterNodes(node);
-    tables.params.push(...parameters.map((param, position) => toParamFact(param, id, position)));
+    const facts = parameters.map((param, position) => toParamFact(param, id, position));
+    tables.params.push(...facts);
+    // The name a body's assignment mentions is a name the parameter binds, not
+    // the text the parameter is written as, and the two differ whenever the
+    // signature takes its collaborators apart.
+    parameters.forEach((param, position) => {
+      for (const name of bindingNamesOf(param)) state.bound.set(`${id}:${name}`, facts[position]!);
+    });
     // Only a method declaration is a member the class body declares. A field
     // initializer, a static block and a nested closure all sit inside the class
     // without being members of it, and owning them would put the class view at
@@ -495,11 +546,20 @@ function walk(node: AstNode, scope: Scope, state: State): void {
     state.branches.set(scope.functionId, (state.branches.get(scope.functionId) ?? 0) + 1);
   }
 
-  if (nodeKind === 'assignment_expression' && scope.functionId) {
+  if (nodeKind === 'variable_declarator' && scope.functionId) {
+    const declared = node.field('name')?.text();
+    if (declared) {
+      const names = state.shadowed.get(scope.functionId) ?? new Set<string>();
+      names.add(declared);
+      state.shadowed.set(scope.functionId, names);
+    }
+  }
+
+  if (nodeKind === 'assignment_expression' && scope.functionId && !scope.decided) {
     const stored = storedParameter(node);
     if (stored) {
-      const byName = state.stored.get(scope.functionId) ?? new Map<string, string>();
-      byName.set(stored.param, stored.member);
+      const byName = state.stored.get(scope.functionId) ?? new Map<string, string[]>();
+      byName.set(stored.param, [...(byName.get(stored.param) ?? []), stored.member]);
       state.stored.set(scope.functionId, byName);
     }
   }
@@ -531,18 +591,25 @@ export async function extractTypescriptFacts(filePath: string, cwd: string): Pro
   const root = await getFileRoot(filePath, cwd);
   const tables: Tables = { functions: [], params: [], classes: [], fields: [], refs: [] };
 
-  const stored = new Map<string, Map<string, string>>();
+  const stored = new Map<string, Map<string, string[]>>();
   const branches = new Map<string, number>();
+  const shadowed = new Map<string, Set<string>>();
+  const bound = new Map<string, ParamFact>();
 
   if (root) {
     walk(
       root,
-      { owner: null, enclosingClass: null, hint: null, functionId: null },
-      { tables, consumed: new Set(), invoked: new Set(), stored, branches },
+      { owner: null, enclosingClass: null, hint: null, functionId: null, decided: false },
+      { tables, consumed: new Set(), invoked: new Set(), stored, branches, shadowed, bound },
     );
 
-    for (const param of tables.params) {
-      param.assignedTo ??= stored.get(param.functionId)?.get(param.name) ?? null;
+    for (const [functionId, byName] of stored) {
+      for (const [name, members] of byName) {
+        const param = bound.get(`${functionId}:${name}`);
+        if (!param || param.assignedTo.length > 0 || shadowed.get(functionId)?.has(name)) continue;
+
+        param.assignedTo = members;
+      }
     }
 
     for (const fn of tables.functions) {
