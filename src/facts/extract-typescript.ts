@@ -481,24 +481,36 @@ function patternNames(node: AstNode): string[] {
   return namedChildren(node).flatMap(patternNames);
 }
 
+/** The assignment a resource declarator is written as, past the await a disposal takes. */
+function declaratorAssignment(node: AstNode): AstNode | null {
+  const assignment = kindOf(node) === 'await_expression' ? namedChildren(node)[0] : node;
+
+  return assignment && kindOf(assignment) === 'assignment_expression' ? assignment : null;
+}
+
 /**
- * The binding a resource declaration takes over, or null when the statement is
- * not one. Awaiting the disposal wraps the assignment in an `await`, and that
- * is the only layer the two spellings ever put between statement and binding.
+ * The bindings a resource declaration takes over, empty when the statement is
+ * not one. Several resources are written as a single sequence and the grammar
+ * carries the keyword on the first of them alone, so the statement that one
+ * opens is what makes the rest declarations too. Only a statement declares for
+ * the block: the same assignment written in the head of a loop is the loop's,
+ * and the name is the enclosing block's again once the loop is over.
  */
-function resourceBindingIn(statement: AstNode): AstNode | null {
-  if (kindOf(statement) !== 'expression_statement') return null;
+function resourceBindingsIn(statement: AstNode): AstNode[] {
+  if (kindOf(statement) !== 'expression_statement') return [];
 
   const written = namedChildren(statement)[0];
-  if (!written) return null;
+  if (!written) return [];
 
-  const declaration = kindOf(written) === 'await_expression' ? namedChildren(written)[0] : written;
-  if (!declaration || kindOf(declaration) !== 'assignment_expression') return null;
+  const declarators = kindOf(written) === 'sequence_expression' ? namedChildren(written) : [written];
+  const opening = declarators[0] ? declaratorAssignment(declarators[0]) : null;
+  const keyword = opening?.children()[0];
+  if (!keyword || kindOf(keyword) !== RESOURCE_KEYWORD) return [];
 
-  const keyword = declaration.children()[0];
-  if (!keyword || kindOf(keyword) !== RESOURCE_KEYWORD) return null;
-
-  return declaration.field('left');
+  return declarators.flatMap((declarator) => {
+    const bound = declaratorAssignment(declarator)?.field('left');
+    return bound ? [bound] : [];
+  });
 }
 
 function namesDeclaredIn(node: AstNode): string[] {
@@ -508,8 +520,8 @@ function namesDeclaredIn(node: AstNode): string[] {
       const name = child.field('name');
       return name ? [name.text()] : [];
     }
-    const resource = resourceBindingIn(child);
-    if (resource) return patternNames(resource);
+    const resources = resourceBindingsIn(child);
+    if (resources.length > 0) return resources.flatMap(patternNames);
     if (!DECLARATION_KINDS.has(kind)) return [];
 
     return namedChildren(child)

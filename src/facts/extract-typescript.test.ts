@@ -590,6 +590,50 @@ describe('facts/extract-typescript params', () => {
     expect(store.params).toMatchObject([{ name: 'service', assignedTo: [] }]);
   });
 
+  // Several resources are declared as one sequence, and the grammar writes the
+  // keyword on the first of them alone — every one after it reads exactly like a
+  // plain assignment. What makes them declarations is the statement they open,
+  // so reading only the one that carries the keyword leaves the rest crediting a
+  // local to the parameter it shadows.
+  it('drops an assignment a later resource in the same declaration took over', async () => {
+    const store = await extract(
+      `class A {\n  private svc: S;\n  constructor(service: S) {\n    {\n      using first = buildOwn(), service = buildOwn();\n      this.svc = service;\n    }\n  }\n}\n`,
+    );
+
+    expect(store.params).toMatchObject([{ name: 'service', assignedTo: [] }]);
+  });
+
+  it('drops an assignment a later awaited resource in the same declaration took over', async () => {
+    const store = await extract(
+      `class A {\n  private svc: S;\n  async run(service: S) {\n    {\n      await using first = buildOwn(), service = buildOwn();\n      this.svc = service;\n    }\n  }\n}\n`,
+    );
+
+    expect(store.params).toMatchObject([{ name: 'service', assignedTo: [] }]);
+  });
+
+  // A resource declared in the head of a loop belongs to the loop. The grammar
+  // writes that head as the same assignment a statement would hold, so reading
+  // it as the block's costs the parameter an assignment made after the loop,
+  // where the name is plainly the parameter's again.
+  it('keeps an assignment a resource scoped to a loop never took over', async () => {
+    const store = await extract(
+      `class A {\n  private svc: S;\n  constructor(service: S) {\n    for (using service = buildOwn(); cond(); ) {\n      consume(service);\n    }\n    this.svc = service;\n  }\n}\n`,
+    );
+
+    expect(store.params).toMatchObject([{ name: 'service', assignedTo: ['svc'] }]);
+  });
+
+  // The declaration takes over the name on its left; what it was handed is a
+  // value it reaches for, and reading the whole pair as the binding would take
+  // over the name the initializer merely mentions.
+  it('keeps an assignment the value a resource was given never took over', async () => {
+    const store = await extract(
+      `class A {\n  private svc: S;\n  constructor(service: S) {\n    {\n      using local = service;\n      this.svc = service;\n    }\n  }\n}\n`,
+    );
+
+    expect(store.params).toMatchObject([{ name: 'service', assignedTo: ['svc'] }]);
+  });
+
   it('drops an assignment a class declared in the same block took over', async () => {
     const store = await extract(
       `class A {\n  private svc: S;\n  constructor(service: S) {\n    {\n      class service {}\n      this.svc = service;\n    }\n  }\n}\n`,
