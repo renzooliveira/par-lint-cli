@@ -53,6 +53,14 @@ const BLOCK_KIND = 'statement_block';
 const DECLARATION_KINDS = new Set(['lexical_declaration', 'variable_declaration']);
 
 /**
+ * The keyword a resource declaration is written with. This grammar reads
+ * `using service = make()` as an assignment carrying the keyword ahead of the
+ * binding rather than as a declaration of its own, so the token is what tells a
+ * name the block takes over apart from a name it merely writes to.
+ */
+const RESOURCE_KEYWORD = 'using';
+
+/**
  * Declarations that carry their own name instead of holding declarators. Each
  * spelling the language allows inside a block belongs here: the abstract class
  * is already read as a class elsewhere in this file, and a generator and an enum
@@ -473,6 +481,26 @@ function patternNames(node: AstNode): string[] {
   return namedChildren(node).flatMap(patternNames);
 }
 
+/**
+ * The binding a resource declaration takes over, or null when the statement is
+ * not one. Awaiting the disposal wraps the assignment in an `await`, and that
+ * is the only layer the two spellings ever put between statement and binding.
+ */
+function resourceBindingIn(statement: AstNode): AstNode | null {
+  if (kindOf(statement) !== 'expression_statement') return null;
+
+  const written = namedChildren(statement)[0];
+  if (!written) return null;
+
+  const declaration = kindOf(written) === 'await_expression' ? namedChildren(written)[0] : written;
+  if (!declaration || kindOf(declaration) !== 'assignment_expression') return null;
+
+  const keyword = declaration.children()[0];
+  if (!keyword || kindOf(keyword) !== RESOURCE_KEYWORD) return null;
+
+  return declaration.field('left');
+}
+
 function namesDeclaredIn(node: AstNode): string[] {
   return namedChildren(node).flatMap((child) => {
     const kind = kindOf(child);
@@ -480,6 +508,8 @@ function namesDeclaredIn(node: AstNode): string[] {
       const name = child.field('name');
       return name ? [name.text()] : [];
     }
+    const resource = resourceBindingIn(child);
+    if (resource) return patternNames(resource);
     if (!DECLARATION_KINDS.has(kind)) return [];
 
     return namedChildren(child)

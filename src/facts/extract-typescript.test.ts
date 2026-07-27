@@ -556,6 +556,40 @@ describe('facts/extract-typescript params', () => {
     expect(store.params).toMatchObject([{ name: 'service', assignedTo: [] }]);
   });
 
+  // A resource declaration takes the name over as plainly as a `const` does. The
+  // grammar is what hides it: `using` is written as an assignment carrying the
+  // keyword ahead of the binding, so reading only the declaration kinds walks
+  // past it and credits the parameter with what the resource was given.
+  it('drops an assignment a resource declared in the same block took over', async () => {
+    const store = await extract(
+      `class A {\n  private svc: S;\n  constructor(service: S) {\n    {\n      using service = buildOwn();\n      this.svc = service;\n    }\n  }\n}\n`,
+    );
+
+    expect(store.params).toMatchObject([{ name: 'service', assignedTo: [] }]);
+  });
+
+  // The keyword is the whole difference. Writing to a name the block never
+  // declared is the assignment this fact exists to record, so reading every
+  // assignment as a declaration would silence the very case being counted.
+  it('keeps an assignment a plain write in the same block never took over', async () => {
+    const store = await extract(
+      `class A {\n  private svc: S;\n  constructor(service: S) {\n    {\n      service = buildOwn();\n      this.svc = service;\n    }\n  }\n}\n`,
+    );
+
+    expect(store.params).toMatchObject([{ name: 'service', assignedTo: ['svc'] }]);
+  });
+
+  // Awaiting the disposal declares the same name; the await sits between the
+  // statement and the binding, so a reader that stops at the first layer of the
+  // statement finds the assignment for `using` and misses this one.
+  it('drops an assignment an awaited resource in the same block took over', async () => {
+    const store = await extract(
+      `class A {\n  private svc: S;\n  async run(service: S) {\n    {\n      await using service = buildOwn();\n      this.svc = service;\n    }\n  }\n}\n`,
+    );
+
+    expect(store.params).toMatchObject([{ name: 'service', assignedTo: [] }]);
+  });
+
   it('drops an assignment a class declared in the same block took over', async () => {
     const store = await extract(
       `class A {\n  private svc: S;\n  constructor(service: S) {\n    {\n      class service {}\n      this.svc = service;\n    }\n  }\n}\n`,
