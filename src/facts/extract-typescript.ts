@@ -657,6 +657,52 @@ function toClassFact(node: AstNode, index: number, hint: string | null): ClassFa
 }
 
 /**
+ * The function this node opens, if it opens one: the parameters it is handed,
+ * the names those bind, and the fact for the function itself. The id is handed
+ * back for the children to carry.
+ */
+function declareFunction(node: AstNode, nodeKind: string, scope: Scope, state: State): string | null {
+  const baseKind = FUNCTION_KINDS.get(nodeKind);
+  if (!baseKind) return null;
+
+  const { tables } = state;
+  const kind = nodeKind === METHOD_KIND ? methodKindOf(node) : baseKind;
+  const id = `f${tables.functions.length}`;
+  const parameters = parameterNodes(node);
+  const facts = parameters.map((param, position) => toParamFact(param, id, position));
+  tables.params.push(...facts);
+  // The name a body's assignment mentions is a name the parameter binds, not
+  // the text the parameter is written as, and the two differ whenever the
+  // signature takes its collaborators apart.
+  parameters.forEach((param, position) => {
+    // A parameter that falls back to a default may hold what the signature
+    // reached for rather than anything the caller handed in. Leaving it
+    // unbound is what stops an assignment that mentions it from stating an
+    // outside origin, the same doubt the property modifier already answers to.
+    if (param.field('value')) return;
+    for (const name of bindingNamesOf(param)) state.bound.set(`${id}:${name}`, facts[position]!);
+  });
+  // Only a method declaration is a member the class body declares. A field
+  // initializer, a static block and a nested closure all sit inside the class
+  // without being members of it, and owning them would put the class view at
+  // odds with the methodCount the same class reports.
+  const owner = nodeKind === METHOD_KIND ? scope.owner : null;
+  tables.functions.push(
+    toFunctionFact(
+      node,
+      kind,
+      owner,
+      scope.functionId,
+      scope.hint,
+      tables.functions.length,
+      parameters.length,
+    ),
+  );
+
+  return id;
+}
+
+/**
  * The class this node opens, if it opens one. The id is handed back rather than
  * written into the scope from in here, so what the children inherit is settled
  * in a single place.
@@ -747,7 +793,6 @@ function recordRef(node: AstNode, nodeKind: string, scope: Scope, state: State):
 }
 
 function walk(node: AstNode, scope: Scope, state: State): void {
-  const { tables } = state;
   const nodeKind = kindOf(node);
   // The class lends its id one level down, to whatever its own body declares, and
   // no further: an object literal writes its methods with the same node a class
@@ -777,41 +822,8 @@ function walk(node: AstNode, scope: Scope, state: State): void {
         ? new Set([...scope.shadowed, ...namesDeclaredIn(node)])
         : scope.shadowed,
   };
-  if (baseKind) {
-    const kind = nodeKind === METHOD_KIND ? methodKindOf(node) : baseKind;
-    const id = `f${tables.functions.length}`;
-    const parameters = parameterNodes(node);
-    const facts = parameters.map((param, position) => toParamFact(param, id, position));
-    tables.params.push(...facts);
-    // The name a body's assignment mentions is a name the parameter binds, not
-    // the text the parameter is written as, and the two differ whenever the
-    // signature takes its collaborators apart.
-    parameters.forEach((param, position) => {
-      // A parameter that falls back to a default may hold what the signature
-      // reached for rather than anything the caller handed in. Leaving it
-      // unbound is what stops an assignment that mentions it from stating an
-      // outside origin, the same doubt the property modifier already answers to.
-      if (param.field('value')) return;
-      for (const name of bindingNamesOf(param)) state.bound.set(`${id}:${name}`, facts[position]!);
-    });
-    // Only a method declaration is a member the class body declares. A field
-    // initializer, a static block and a nested closure all sit inside the class
-    // without being members of it, and owning them would put the class view at
-    // odds with the methodCount the same class reports.
-    const owner = nodeKind === METHOD_KIND ? scope.owner : null;
-    tables.functions.push(
-      toFunctionFact(
-        node,
-        kind,
-        owner,
-        scope.functionId,
-        scope.hint,
-        tables.functions.length,
-        parameters.length,
-      ),
-    );
-    next.functionId = id;
-  }
+  const functionId = declareFunction(node, nodeKind, scope, state);
+  if (functionId) next.functionId = functionId;
 
   const classId = declareClass(node, nodeKind, scope, state);
   if (classId) {
