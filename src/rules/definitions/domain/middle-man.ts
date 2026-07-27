@@ -26,6 +26,14 @@ const DELEGATION_DEPTH = 2;
 const PASS_THROUGH_STATEMENTS = 1;
 
 /**
+ * Decisions a pass-through body takes: none. A method that recovers from what
+ * the collaborator did, or chooses between it and something else, answers
+ * something the collaborator was never asked — and it fits in one statement,
+ * so the statement count alone lets it through.
+ */
+const PASS_THROUGH_BRANCHES = 0;
+
+/**
  * A field the class filled by calling something. The call may have fetched a
  * collaborator or built state of the class's own, and the facts hold the callee
  * as opaque text — so which one it is cannot be read, only guessed at by name.
@@ -34,15 +42,17 @@ const FIELD_FROM_CALL = 'field_initialized_by_call';
 
 /**
  * The member a method hands its whole question to, or null when the method does
- * anything else. Four conditions, and dropping any one of them lets something
- * else through: the body has to be the one statement, or the method decided
- * something on the way; the reach has to be the only one the method makes, or
- * the method went somewhere else too; it has to be a call, or the method read a
- * value to decide with rather than passing the question on; and it has to stop
- * at the member, or the method walked past it.
+ * anything else. Five conditions, and dropping any one of them lets something
+ * else through: the body has to be the one statement, or the method did
+ * something on the way; it has to take no decision, or the method answered
+ * something of its own — one statement is not one decision; the reach has to be
+ * the only one the method makes, or the method went somewhere else too; it has
+ * to be a call, or the method read a value to decide with rather than passing
+ * the question on; and it has to stop at the member, or the method walked past it.
  */
 function passThroughMember(query: FactQuery, fn: FunctionFact): string | null {
   if (fn.statementCount !== PASS_THROUGH_STATEMENTS) return null;
+  if (fn.branchCount !== PASS_THROUGH_BRANCHES) return null;
 
   const refs = query.byFunction(fn.id)?.refs ?? [];
   const only = refs[0];

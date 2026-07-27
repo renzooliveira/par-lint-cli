@@ -43,6 +43,26 @@ const FUNCTION_KINDS = new Map<string, FunctionKind>([
 
 const PARAMETER_KINDS = new Set(['required_parameter', 'optional_parameter']);
 
+/**
+ * Nodes where control takes one path or another. A `switch` is counted by its
+ * cases rather than by the statement, since the statement itself chooses
+ * nothing; the same reasoning puts the recovery on the `catch`, not the `try`.
+ */
+const BRANCH_KINDS = new Set([
+  'if_statement',
+  'catch_clause',
+  'switch_case',
+  'switch_default',
+  'ternary_expression',
+  'for_statement',
+  'for_in_statement',
+  'while_statement',
+  'do_statement',
+]);
+
+/** Operators that decide whether the right side runs at all. */
+const SHORT_CIRCUIT = new Set(['&&', '||', '??']);
+
 /** Modifiers that make a parameter declare the member it fills, with no assignment written. */
 const PROPERTY_MODIFIERS = new Set(['accessibility_modifier', 'readonly', 'override_modifier']);
 
@@ -229,6 +249,9 @@ function toFunctionFact(
     paramCount,
     lineCount: endLine - line + 1,
     statementCount: statementCountOf(node),
+    // Filled once the whole body has been walked; the fact is about what the
+    // body holds, and none of it has been read yet at this point.
+    branchCount: 0,
   };
 }
 
@@ -285,6 +308,19 @@ interface State {
    * assignments wait here until the whole file is walked.
    */
   stored: Map<string, Map<string, string>>;
+  /**
+   * Decision points counted per function. Counting on the way down attributes
+   * each one to the function whose body holds it, so a closure keeps its own
+   * decisions instead of charging them to the method that declares it.
+   */
+  branches: Map<string, number>;
+}
+
+/** Whether the node is a point where control takes one path or another. */
+function isBranch(node: AstNode, nodeKind: string): boolean {
+  if (BRANCH_KINDS.has(nodeKind)) return true;
+
+  return nodeKind === 'binary_expression' && SHORT_CIRCUIT.has(node.field('operator')?.text() ?? '');
 }
 
 function rangeKey(node: AstNode): string {
@@ -455,6 +491,10 @@ function walk(node: AstNode, scope: Scope, state: State): void {
     });
   }
 
+  if (scope.functionId && isBranch(node, nodeKind)) {
+    state.branches.set(scope.functionId, (state.branches.get(scope.functionId) ?? 0) + 1);
+  }
+
   if (nodeKind === 'assignment_expression' && scope.functionId) {
     const stored = storedParameter(node);
     if (stored) {
@@ -492,16 +532,21 @@ export async function extractTypescriptFacts(filePath: string, cwd: string): Pro
   const tables: Tables = { functions: [], params: [], classes: [], fields: [], refs: [] };
 
   const stored = new Map<string, Map<string, string>>();
+  const branches = new Map<string, number>();
 
   if (root) {
     walk(
       root,
       { owner: null, enclosingClass: null, hint: null, functionId: null },
-      { tables, consumed: new Set(), invoked: new Set(), stored },
+      { tables, consumed: new Set(), invoked: new Set(), stored, branches },
     );
 
     for (const param of tables.params) {
       param.assignedTo ??= stored.get(param.functionId)?.get(param.name) ?? null;
+    }
+
+    for (const fn of tables.functions) {
+      fn.branchCount = branches.get(fn.id) ?? 0;
     }
   }
 

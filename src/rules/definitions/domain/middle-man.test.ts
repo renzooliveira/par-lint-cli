@@ -215,6 +215,48 @@ describe('domain/middle-man', () => {
     expect(findings).toHaveLength(0);
   });
 
+  // One statement is not one decision: a try, a switch and a conditional
+  // expression each fit in a single statement and each answers something the
+  // collaborator was not asked.
+  it('does not count a method that recovers from what it delegates to', async () => {
+    const { findings } = await evaluateSource([
+      'class OrderFacade {',
+      '  constructor(private svc: OrderService) {}',
+      '  getAll() { try { return this.svc.getAll(); } catch { return []; } }',
+      '  getById(id: string) { try { return this.svc.getById(id); } catch { return null; } }',
+      '  create(data: CreateOrderDto) { try { return this.svc.create(data); } catch { return null; } }',
+      '}',
+    ].join('\n'));
+
+    expect(findings).toHaveLength(0);
+  });
+
+  it('does not count a method that chooses between the collaborator and something else', async () => {
+    const { findings } = await evaluateSource([
+      'class OrderFacade {',
+      '  constructor(private svc: OrderService) {}',
+      '  getAll(live: boolean) { return live ? this.svc.getAll() : cached(); }',
+      '  getById(live: boolean, id: string) { return live ? this.svc.getById(id) : cached(); }',
+      '  create(live: boolean, data: CreateOrderDto) { return live ? this.svc.create(data) : cached(); }',
+      '}',
+    ].join('\n'));
+
+    expect(findings).toHaveLength(0);
+  });
+
+  it('does not count a method that switches on what it was given', async () => {
+    const { findings } = await evaluateSource([
+      'class OrderFacade {',
+      '  constructor(private svc: OrderService) {}',
+      "  getAll(k: string) { switch (k) { case 'x': return this.svc.getAll(); default: return null; } }",
+      "  getById(k: string) { switch (k) { case 'x': return this.svc.getById(k); default: return null; } }",
+      "  create(k: string) { switch (k) { case 'x': return this.svc.create(k); default: return null; } }",
+      '}',
+    ].join('\n'));
+
+    expect(findings).toHaveLength(0);
+  });
+
   // Which members the proportion is taken over decides every verdict, so the
   // population is fixed here rather than left to whatever the extractor does.
   it('counts a static method among the methods of the class', async () => {

@@ -64,6 +64,46 @@ describe('facts/extract-typescript functions', () => {
     expect(store.functions[0]).toMatchObject({ name: 'load', statementCount: 1 });
   });
 
+  // One statement is not one decision, so the statement count cannot stand in
+  // for this: a try, a switch and a conditional expression each fit in a single
+  // statement and each takes one path or another.
+  it('counts the points where the body takes one path or another', async () => {
+    const store = await extract(
+      `function pick(k: string, a: number) {\n  try {\n    return k === 'x' ? a : fallback();\n  } catch {\n    return a || 0;\n  }\n}\n`,
+    );
+
+    // The ternary, the catch and the short-circuit.
+    expect(store.functions[0]).toMatchObject({ name: 'pick', statementCount: 1, branchCount: 3 });
+  });
+
+  it('counts a switch by the paths it offers', async () => {
+    const store = await extract(
+      `function route(k: string) {\n  switch (k) {\n    case 'a': return 1;\n    case 'b': return 2;\n    default: return 0;\n  }\n}\n`,
+    );
+
+    expect(store.functions[0]).toMatchObject({ name: 'route', branchCount: 3 });
+  });
+
+  it('leaves a body that states one thing with no branches', async () => {
+    const store = await extract(`function forward(id: string) {\n  return repo.load(id);\n}\n`);
+
+    expect(store.functions[0]).toMatchObject({ name: 'forward', branchCount: 0 });
+  });
+
+  // A closure decides on its own behalf. Charging its branches to the method
+  // that declares it would make a method holding a callback look like it
+  // decides something it never does.
+  it('charges a decision to the function whose body holds it', async () => {
+    const store = await extract(
+      `function outer(items: Item[]) {\n  return items.filter((i) => (i.ok ? true : false));\n}\n`,
+    );
+
+    expect(store.functions).toMatchObject([
+      { name: 'outer', branchCount: 0 },
+      { name: '(anonymous)', branchCount: 1 },
+    ]);
+  });
+
   it('attributes a class method to its owner', async () => {
     const store = await extract(`class Svc {\n  handle(input: string): void {}\n}\n`);
 

@@ -46,6 +46,14 @@ export interface FunctionFact {
    * cannot either, since a statement may be written across many lines.
    */
   statementCount: number;
+  /**
+   * Points in the body where control takes one path or another — a branch, a
+   * loop, a case, a recovery, a short-circuit. Zero means the function does the
+   * one thing it states. The statement count does not answer this: a try, a
+   * switch and a conditional expression each fit in a single statement and each
+   * decides something.
+   */
+  branchCount: number;
 }
 
 export interface ParamFact {
