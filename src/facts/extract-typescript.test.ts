@@ -167,6 +167,30 @@ describe('facts/extract-typescript functions', () => {
     expect(store.functions[0]).toMatchObject({ name: 'wrap', ownCallCount: 1 });
   });
 
+  // The fact counts what the body calls. A default is the caller's omission
+  // being settled before the body runs, so charging it to the body would report
+  // work the function never does — and would hide a hand-off behind it.
+  it('leaves a call written in a parameter default out of the body count', async () => {
+    const store = await extract(
+      `class A {\n  a(x = prepare()) {\n    return this.svc.a(x);\n  }\n}\n`,
+    );
+
+    expect(store.functions[0]).toMatchObject({ name: 'a', ownCallCount: 0 });
+  });
+
+  // The exemption is the signature, not everything written inside it: a closure
+  // sitting in a default calls on its own behalf, exactly as it decides on it.
+  it('still charges a closure inside a default for its own call', async () => {
+    const store = await extract(
+      `function make(build = (i: Item) => wrap(i)) {\n  return build;\n}\n`,
+    );
+
+    expect(store.functions).toMatchObject([
+      { name: 'make', ownCallCount: 0 },
+      { name: '(anonymous)', ownCallCount: 1 },
+    ]);
+  });
+
   // A closure runs on its own behalf, exactly as it does for decisions.
   it('charges a call inside a closure to the closure', async () => {
     const store = await extract(

@@ -642,8 +642,9 @@ function walk(node: AstNode, scope: Scope, state: State): void {
       state.invoked.add(rangeKey(target));
       // A call through a member is the reach the refs already record. A call to
       // a plain name records nothing anywhere else, and it is the body doing
-      // something itself rather than handing the question on.
-      if (scope.functionId && kindOf(target) !== MEMBER_KIND) {
+      // something itself rather than handing the question on — the body, not the
+      // signature, on the same reasoning that keeps a default out of the branches.
+      if (scope.functionId && !scope.inSignature && kindOf(target) !== MEMBER_KIND) {
         state.ownCalls.set(scope.functionId, (state.ownCalls.get(scope.functionId) ?? 0) + 1);
       }
     }
