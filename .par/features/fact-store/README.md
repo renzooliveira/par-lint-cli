@@ -426,8 +426,8 @@ Próxima da fila: `middle-man`.
 
 Era uma `RuleDefinition` com dois regexes: um reconhecia método pela assinatura em UMA linha, o outro
 reconhecia delegação por `return this.x.y(`. Virou `FactRule` lendo `functions` + `refs` + `params` +
-`fields`. Foi **a migração mais cara da fase até aqui — oito REJECTs seguidos (r16 a r23)** — e a
-razão é a mesma nas oito: a pergunta "este método é um repasse puro?" tem uma cauda longa de formas
+`fields`. Foi **a migração mais cara da fase até aqui — nove REJECTs seguidos (r16 a r24)** — e a
+razão é a mesma nas nove: a pergunta "este método é um repasse puro?" tem uma cauda longa de formas
 em que o TypeScript escreve trabalho próprio, e cada rodada revelou outra camada dela. As três
 rodadas do meio mostraram a segunda cara do problema: **a correção de uma rodada é a fonte dos
 achados da seguinte**, sempre por ser aplicada em um só dos caminhos que precisavam dela.
@@ -559,16 +559,40 @@ limitação já declarada de `using` como identificador ou parâmetro, que tamb�
 `ERROR`. Reconhecer um `for` dentro de um `ERROR` exigiria casar forma sobre texto quebrado — o
 padrão que a fase 4 existe para eliminar, não para introduzir.
 
-**Estado ao fim da regra:** 870 testes (2 skipped), typecheck em 0, self-scan em 0 issues. Validação
+**A r24 devolveu REJECT com 1 MAJOR — e ele procede, pela quarta rodada seguida nascendo da correção
+da anterior.** Nada segura o `await` colado à palavra-chave: um comentário escrito entre os dois é
+filho do `await_expression` por direito próprio, **à frente** do assignment, e sem nó `ERROR` nenhum —
+logo fora da limitação já declarada para o que a gramática não parseia. Tomar o primeiro filho como o
+binding achava o comentário e passava batido por uma declaração que o bloco fez às claras. A sonda
+mediu o dano **maior do que a review relatou**: numa sequência ele custa *todos* os recursos, não um,
+porque sem declaração que abra o statement a palavra-chave nunca é encontrada e cada nome volta a ler
+como atribuição comum — `first` escapava junto com `service`. Fechou em `e6ff41a`, filtrando o
+comentário na descida pelo `await`, com a mesma forma que o arquivo já usa para contar statements.
+
+**A sonda delimitou a correção antes de escrevê-la:** o buraco é só entre `await` e `using` (comentário
+de bloco, de linha ou vários). As posições vizinhas já estavam certas — antes do statement, entre
+declaradores da sequência, e depois da palavra-chave, todas devolvendo `[]` corretamente — e
+`service = await make()` segue creditado, que é a âncora contra a correção virar sobre-crédito.
+
+**Nota do revisor, fora do fundamento dele e ainda em aberto:** `using service: Disposable = make()`
+também produz crédito falso, mas por outro caminho — essa forma gera nó **`ERROR`** e o `left` aponta
+para `Disposable`, não para `service`. Cai na limitação já declarada; o ponto legítimo é que a lista
+de limitações não menciona anotação de tipo.
+
+**Estado ao fim da regra:** 872 testes (2 skipped), typecheck em 0, self-scan em 0 issues. Validação
 fim-a-fim pela CLI sobre as fixtures do revisor, repetida após a r20 e de novo após a r21: os
 **5 falsos positivos seguem sumidos** e os **2 falsos negativos seguem detectados**.
 
-**Dívida declarada, e ela cresceu de novo:** a régua completa de `src/` está em **358** contra o
-baseline **341** de `f58b54c` — **+17**, todos abaixo de `error` (o self-scan bloqueante segue em 0).
+**Dívida declarada, e ela cresceu de novo:** a régua completa de `src/` está em **359** contra o
+baseline **341** de `f58b54c` — **+18**, todos abaixo de `error` (o self-scan bloqueante segue em 0).
 Os achados somados pelas r22 e r23 são ambos `functional/prefer-readonly-parameter`, sobre
 `resourceBindingsIn` e `declaratorAssignment` — 24 → 26 ocorrências da mesma regra no arquivo. Todos
 os helpers recebem o nó do mesmo jeito, e marcar só os novos os faria os únicos destoantes entre 26.
 O revisor da r23 examinou e concordou com a decisão.
+O único achado somado pela r24 é `fp/redundant-lambda` sobre o filtro de comentário — 5 → 6
+ocorrências, e a linha que a correção deliberadamente copiou (o mesmo predicado, na contagem de
+statements) **já era uma delas** antes deste diff. É a família que o usuário já decidiu manter fora
+de escopo enquanto não tiver âncora.
 O `walk` foi de 95 para **118 linhas** e `extract-typescript.ts` de 562 para **mais de 720**, com
 `arch/god-file` acusando tanto as linhas quanto a contagem de funções — que subiu de novo nesta
 rodada, com `patternNames`. Refatorar o `walk` exige mandato próprio e já foi adiado **três** rodadas;
