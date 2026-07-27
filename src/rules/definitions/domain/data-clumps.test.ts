@@ -63,6 +63,17 @@ describe('domain/data-clumps', () => {
     expect(findings).toHaveLength(0);
   });
 
+  it('ignores anonymous lambdas', async () => {
+    const { findings } = await evaluateSource([
+      'export const handlers = [',
+      '  (customerId: string, productId: string, quantity: number) => customerId,',
+      '  (customerId: string, productId: string, quantity: number) => quantity,',
+      '];',
+    ].join('\n'));
+
+    expect(findings).toHaveLength(0);
+  });
+
   it('ignores single occurrence', async () => {
     const { findings } = await evaluateSource([
       'function create(userId: string, productId: string, quantity: number) {}',

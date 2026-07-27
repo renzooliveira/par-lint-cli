@@ -27,6 +27,12 @@ export const dataClumpsRule: FactRule = {
     const clumps = new Map<string, { functions: string[]; line: number }>();
 
     for (const fn of store.functions) {
+      // A lambda is written where it is used, so a repeated parameter list in two
+      // callbacks is the shape of the callback contract rather than data of the
+      // domain travelling together. Widening the rule to reach them is a policy
+      // change of its own, not something a migration decides on the way past.
+      if (fn.kind === 'lambda') continue;
+
       // Sorted so that the same group written in a different order is the same
       // group: what repeats is the data travelling together, not the sequence.
       const names = (query.byFunction(fn.id)?.params ?? []).map((param) => param.name).sort();
