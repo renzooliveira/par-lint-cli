@@ -612,10 +612,47 @@ de escopo enquanto não tiver âncora.
 O `walk` foi de 95 para **118 linhas** e `extract-typescript.ts` de 562 para **mais de 720**, com
 `arch/god-file` acusando tanto as linhas quanto a contagem de funções — que subiu de novo nesta
 rodada, com `patternNames`. Refatorar o `walk` exige mandato próprio e já foi adiado **três** rodadas;
-é a primeira coisa da fila antes da 6ª regra.
+é a primeira coisa da fila antes da 6ª regra. **Paga logo em seguida — ver abaixo.**
 
 **Medição — o método importa:** só vale clone git real + `--no-cache`. `git archive` perde o `.git` e
 medir com cache reaproveita resultado velho; foi assim que a r18 produziu um número que não reproduzia.
+
+### Dívida do `walk` — paga
+
+Adiada por quatro rodadas, atacada em atividade própria depois do ACCEPT da r25. O `walk` tinha
+**129 linhas (máx 60)** e **complexidade ciclomática 21 (máx 10)** — e não era dívida cosmética: era
+o nó onde nasceram os nove REJECTs seguidos da 5ª regra.
+
+**O que decidiu o desenho:** o `walk` depende de **27 símbolos** do módulo — é o topo da árvore de
+dependências e usa quase tudo. Movê-lo para outro arquivo exigiria exportar 27 helpers privados,
+trocando um arquivo grande por acoplamento explícito em 27 pontos. A decomposição ficou no mesmo
+arquivo, em **oito extrações, uma por commit**, da folha para o núcleo.
+
+**Resultado:** `walk` de **129 para 17 linhas**, `perf/long-function` e
+`perf/high-cyclomatic-complexity` eliminados. O que sobrou nele é a ordem e nada mais — cada fato que
+o nó declara, depois a mesma caminhada sobre o que ele segura. A recursão continua por último, que é
+o invariante que o refactor não podia quebrar: `toRefFact` marca `consumed` para os nós abaixo lerem,
+e uma recursão que subisse inverteria a semântica da cadeia de members.
+
+**A prova de equivalência não foi a suíte, foi `fixtures/`:** os **1417** achados medidos antes da
+primeira extração saíram idênticos ao fim — `diff` vazio sobre a lista `arquivo:linha:regra`, não só
+o total igual. Total igual com linhas trocadas seria regressão disfarçada. Os 872 testes, o typecheck
+em 0 e o self-scan em 0 acompanham.
+
+**O produto acertou sobre o próprio código, e errou logo em seguida.** A primeira decomposição passava
+`(node, nodeKind, scope, state)` para as oito funções e a régua saltou para **388 (+29)**. A regra
+`domain/data-clumps` apontou exatamente isso — "aparecem juntos em 8 funções, considere criar um
+tipo". Criado o tipo `Visit`, a régua caiu para **364 (+5)**: `data-clumps` zerou e
+`prefer-readonly-parameter` voltou de 47 para 26. **Mas `typescript/function-too-many-params` continua
+acusando 7 funções de ter "4 parâmetros" quando elas têm um só** — ela conta os campos do
+destructuring. É defeito de regra, da mesma família de `fp/redundant-lambda` e
+`arch/class-too-many-fields`, e a ironia é que ela pune a solução que a `data-clumps` pediu. Item de
+fila da fase 4; o destructuring fica, porque piorar a legibilidade para satisfazer regra quebrada é o
+avesso do que este produto existe para fazer.
+
+**O que segue em aberto:** `arch/god-file` acusa **935 linhas** (o arquivo cresceu com a documentação
+das funções novas) e **35 funções** (eram 27). Dividir o arquivo em camadas é atividade separada,
+decidida assim pelo usuário no intake — e agora é a primeira da fila antes da 6ª regra.
 
 ### Fase 4 — DSL declarativa (4.5)
 
