@@ -52,6 +52,9 @@ const BLOCK_KIND = 'statement_block';
 /** Statements that introduce a name for the block they are written in. */
 const DECLARATION_KINDS = new Set(['lexical_declaration', 'variable_declaration']);
 
+/** Declarations that carry their own name instead of holding declarators. */
+const SELF_NAMED_DECLARATIONS = new Set(['function_declaration', 'class_declaration']);
+
 /**
  * Syntax that holds statements without deciding anything of its own. A `try`
  * chooses nothing — it runs what it holds — and a `finally` runs whatever
@@ -434,15 +437,39 @@ interface State {
  * a declaration further in belongs to the block that holds it, which is where
  * the name is taken over and nowhere else.
  */
+/**
+ * Names a binding pattern takes over. A defaulted binding is one of them, unlike
+ * in a signature: what the default settles is the value the name holds, not
+ * whether the block owns the name now. So the pair is entered on the left, and
+ * the fallback written on the right — which binds nothing — is left alone.
+ */
+function patternNames(node: AstNode): string[] {
+  const kind = kindOf(node);
+  if (BINDING_NAME_KINDS.has(kind)) return [node.text()];
+  if (DEFAULTED_PATTERNS.has(kind)) {
+    const left = node.field('left');
+    return left ? patternNames(left) : [];
+  }
+
+  return namedChildren(node).flatMap(patternNames);
+}
+
 function namesDeclaredIn(node: AstNode): string[] {
-  return namedChildren(node)
-    .filter((child) => DECLARATION_KINDS.has(kindOf(child)))
-    .flatMap(namedChildren)
-    .filter((declarator) => kindOf(declarator) === 'variable_declarator')
-    .flatMap((declarator) => {
-      const name = declarator.field('name');
+  return namedChildren(node).flatMap((child) => {
+    const kind = kindOf(child);
+    if (SELF_NAMED_DECLARATIONS.has(kind)) {
+      const name = child.field('name');
       return name ? [name.text()] : [];
-    });
+    }
+    if (!DECLARATION_KINDS.has(kind)) return [];
+
+    return namedChildren(child)
+      .filter((declarator) => kindOf(declarator) === 'variable_declarator')
+      .flatMap((declarator) => {
+        const name = declarator.field('name');
+        return name ? patternNames(name) : [];
+      });
+  });
 }
 
 /** Whether the node is a point where control takes one path or another. */

@@ -484,6 +484,35 @@ describe('facts/extract-typescript params', () => {
     expect(store.params).toMatchObject([{ name: 'service', assignedTo: [] }]);
   });
 
+  // A declaration that takes its names apart still takes them over, one by one.
+  // Reading the pattern as the single name it is written as puts a name in the
+  // set that nothing mentions, and leaves the real ones free to be credited.
+  it('drops an assignment a destructured local in the same block took over', async () => {
+    const store = await extract(
+      `class A {\n  private svc: S;\n  constructor(service: S) {\n    {\n      const { service } = buildOwn();\n      this.svc = service;\n    }\n  }\n}\n`,
+    );
+
+    expect(store.params).toMatchObject([{ name: 'service', assignedTo: [] }]);
+  });
+
+  // A function and a class name themselves instead of holding a declarator, and
+  // the name is the block's all the same.
+  it('drops an assignment a function declared in the same block took over', async () => {
+    const store = await extract(
+      `class A {\n  private svc: S;\n  constructor(service: S) {\n    {\n      function service() {}\n      this.svc = service;\n    }\n  }\n}\n`,
+    );
+
+    expect(store.params).toMatchObject([{ name: 'service', assignedTo: [] }]);
+  });
+
+  it('drops an assignment a class declared in the same block took over', async () => {
+    const store = await extract(
+      `class A {\n  private svc: S;\n  constructor(service: S) {\n    {\n      class service {}\n      this.svc = service;\n    }\n  }\n}\n`,
+    );
+
+    expect(store.params).toMatchObject([{ name: 'service', assignedTo: [] }]);
+  });
+
   // A name taken over outside is not taken over inside: a function that writes
   // the name as its own parameter binds it again, and the local it shadowed
   // never reached in here. Carrying the shadow across would cost the closure the
