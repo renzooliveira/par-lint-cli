@@ -697,6 +697,29 @@ function recordStoredParameter(node: AstNode, nodeKind: string, scope: Scope, st
   state.stored.set(scope.functionId, byName);
 }
 
+/**
+ * The call written at this node. The callee is marked where it stands so the
+ * member can read the mark when the walk reaches it, and a call to a plain name
+ * is counted as work the body does rather than hands on.
+ */
+function recordCalls(node: AstNode, nodeKind: string, scope: Scope, state: State): void {
+  const calleeField = CALLEE_FIELDS.get(nodeKind);
+  if (!calleeField) return;
+
+  const callee = node.field(calleeField);
+  if (!callee) return;
+
+  const target = unwrap(callee);
+  state.invoked.add(rangeKey(target));
+  // A call through a member is the reach the refs already record. A call to
+  // a plain name records nothing anywhere else, and it is the body doing
+  // something itself rather than handing the question on — the body, not the
+  // signature, on the same reasoning that keeps a default out of the branches.
+  if (scope.functionId && !scope.inSignature && kindOf(target) !== MEMBER_KIND) {
+    state.ownCalls.set(scope.functionId, (state.ownCalls.get(scope.functionId) ?? 0) + 1);
+  }
+}
+
 function walk(node: AstNode, scope: Scope, state: State): void {
   const { tables } = state;
   const nodeKind = kindOf(node);
@@ -777,21 +800,7 @@ function walk(node: AstNode, scope: Scope, state: State): void {
 
   recordStoredParameter(node, nodeKind, scope, state);
 
-  const calleeField = CALLEE_FIELDS.get(nodeKind);
-  if (calleeField) {
-    const callee = node.field(calleeField);
-    if (callee) {
-      const target = unwrap(callee);
-      state.invoked.add(rangeKey(target));
-      // A call through a member is the reach the refs already record. A call to
-      // a plain name records nothing anywhere else, and it is the body doing
-      // something itself rather than handing the question on — the body, not the
-      // signature, on the same reasoning that keeps a default out of the branches.
-      if (scope.functionId && !scope.inSignature && kindOf(target) !== MEMBER_KIND) {
-        state.ownCalls.set(scope.functionId, (state.ownCalls.get(scope.functionId) ?? 0) + 1);
-      }
-    }
-  }
+  recordCalls(node, nodeKind, scope, state);
 
   if (nodeKind === MEMBER_KIND && !state.consumed.has(rangeKey(node))) {
     const ref = toRefFact(node, scope.functionId, scope.enclosingClass, state.consumed, state.invoked);
