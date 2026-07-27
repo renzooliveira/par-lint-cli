@@ -650,9 +650,55 @@ destructuring. É defeito de regra, da mesma família de `fp/redundant-lambda` e
 fila da fase 4; o destructuring fica, porque piorar a legibilidade para satisfazer regra quebrada é o
 avesso do que este produto existe para fazer.
 
-**O que segue em aberto:** `arch/god-file` acusa **935 linhas** (o arquivo cresceu com a documentação
-das funções novas) e **35 funções** (eram 27). Dividir o arquivo em camadas é atividade separada,
-decidida assim pelo usuário no intake — e agora é a primeira da fila antes da 6ª regra.
+**O que ficou para a atividade seguinte:** `arch/god-file` acusava **935 linhas** (o arquivo cresceu
+com a documentação das funções novas) e **35 funções** (eram 27). Dividir o arquivo em camadas foi
+tratado como atividade separada, decidida assim pelo usuário no intake — **paga logo em seguida, ver
+abaixo.**
+
+### Divisão em camadas — paga
+
+Atacada na atividade seguinte ao ACCEPT da review do `walk`. `extract-typescript.ts` de **935 para
+246 linhas** e de **35 para 9 funções**; `arch/god-file` **eliminado** para o arquivo (os dois
+achados sumiram; o que resta na régua é o `engine/yaml-loader.ts`, que é outro arquivo).
+
+**O desenho saiu do próprio teto da regra.** A tentação era juntar as 24 constantes de kind num
+`kinds.ts` — mas `arch/god-file` tem teto de **15 exports**, e 24 dispararia do outro lado a mesma
+regra que estávamos eliminando. Então cada constante desceu junto da camada que a lê, e só as
+compartilhadas são exportadas. Pilha acíclica, entry fora do subdiretório como em `src/cli/index.ts`:
+
+| Arquivo | Linhas | Funções | Responsabilidade |
+|---|---|---|---|
+| `facts/extract-typescript.ts` | 246 | 9 | os 7 visitantes, o `walk` e o ponto de entrada |
+| `facts/typescript/scope.ts` | 265 | 5 | `Tables`/`Scope`/`State`/`Visit`, shadowing, propagação |
+| `facts/typescript/function-facts.ts` | 215 | 9 | `FunctionFact` / `ParamFact` |
+| `facts/typescript/ast-node.ts` | 104 | 7 | helpers genéricos de `AstNode` |
+| `facts/typescript/ref-facts.ts` | 96 | 2 | cadeias de member → `RefFact` |
+| `facts/typescript/class-facts.ts` | 62 | 3 | `ClassFact` / `FieldFact` |
+
+Nenhum importador mudou: `store.ts` e a suíte continuam lendo `./extract-typescript.js`.
+
+**Prova de equivalência — o mesmo SHA da rodada anterior:** `fixtures/` em **1417** achados, `diff`
+vazio, SHA-256 `cb1aad86…` **idêntico ao que o revisor externo mediu antes da divisão**. A saída do
+extrator não mudou uma linha. 872 testes, typecheck 0 e self-scan 0 acompanham.
+
+**A régua subiu de 364 para 371 (+7), e nenhuma das três causas é regressão.** O grosso dos achados
+só mudou de arquivo — `prefer-readonly-parameter` segue em 26, `function-too-many-params` em 7,
+`redundant-lambda` em 6, `mutating-array-method` em 5, `law-of-demeter` em 4. O saldo:
+
+- **`naming/missing-type-suffix` +5**, um por arquivo novo: a regra quer `.service.ts`/`.component.ts`,
+  convenção que este CLI não segue em lugar nenhum — `query.ts`, `rule.ts` e o próprio
+  `extract-typescript.ts` já a violavam antes. Renomear para `ast-node.service.ts` seria absurdo.
+- **`domain/inappropriate-intimacy` +3**: 16 referências a `Scope` e 16 a `State` a partir do entry,
+  mais 11 a `AstNode` em `function-facts`. Aqui a regra acerta o fato — o acoplamento sempre existiu,
+  e era invisível enquanto tudo morava num arquivo só. É o mesmo trade-off já registrado no `walk`:
+  o arquivo grande escondia o que a divisão torna explícito.
+- **`fp/let-reassignment` +1 — e este é achado novo contra o próprio produto.** A regra guarda as
+  declarações num `Map` **por nome** (`let-reassignment.ts:21-27`), então declarações homônimas em
+  funções diferentes colapsam numa só. O arquivo antigo tinha **três** `let current` (linhas 574, 594
+  e 622) e a regra reportava **um**. Hoje as mesmas três estão em dois arquivos e cada um reporta o
+  seu. O código não piorou: a medição ficou menos errada. **Um god file estava mascarando achados** —
+  o que significa que a régua histórica subconta arquivos grandes. Mesma família de
+  `typescript/function-too-many-params` e `fp/redundant-lambda`; item de fila da fase 4.
 
 ### Fase 4 — DSL declarativa (4.5)
 
