@@ -131,6 +131,25 @@ describe('facts/extract-typescript functions', () => {
     });
   });
 
+  // Syntax that only wraps the expression does not change which function the
+  // binding names, so a rule that treats the nameless case apart must not see a
+  // cast or a pair of parentheses turn a named arrow into an anonymous one.
+  it('keeps the binding name across syntax that only wraps the arrow', async () => {
+    const store = await extract([
+      'type Doubler = (value: number) => number;',
+      'const parenthesized = ((value: number) => value * 2);',
+      'const cast = ((value: number) => value * 2) as Doubler;',
+      'const asserted = ((value: number) => value * 2)!;',
+      '',
+    ].join('\n'));
+
+    expect(store.functions.map((fn) => fn.name)).toEqual([
+      'parenthesized',
+      'cast',
+      'asserted',
+    ]);
+  });
+
   // Regression for D3: the line-based scan that rules use today loses every
   // parameter after the first line break in the signature.
   it('counts parameters identically for single-line and multi-line signatures', async () => {

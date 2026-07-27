@@ -334,7 +334,12 @@ function walk(node: AstNode, scope: Scope, state: State): void {
   // claiming members it never declared.
   const next: Scope = {
     ...scope,
-    hint: null,
+    // The binding name reaches only what the declarator directly holds, except
+    // through syntax that wraps an expression without changing the subject it
+    // denotes: a cast or a pair of parentheses around an arrow leaves it the
+    // same function the const named, so dropping the hint there would report as
+    // anonymous something the source does name.
+    hint: TRANSPARENT_KINDS.has(nodeKind) ? scope.hint : null,
     owner: nodeKind === 'class_body' ? scope.owner : null,
   };
 
