@@ -91,5 +91,33 @@ plataforma têm pelo menos uma regra cada" — critério que se verifica contand
 ## Esforço e destino
 
 **L.** Destino: Eixo 5.3, com dependência de ordem (não de bloqueio) sobre F2, F21 e F27. A fatia
-mínima que já entrega valor é o conserto de `perf/sync-in-async-path`: uma linha de `applicable_to`,
-e a regra passa a valer na linguagem para a qual foi escrita.
+mínima que já entrega valor era o conserto de `perf/sync-in-async-path` — **já feito**, e o que ele
+custou corrige a estimativa registrada aqui antes: não era uma linha de `applicable_to`. Foram
+quatro pontos, porque a linguagem não existia no produto: a tag `is_csharp` no `FileTag`
+(`src/discovery/categorizer.ts`), a extensão em `SOURCE_EXTENSIONS`
+(`src/discovery/scanner.ts`) — sem ela nenhum `.cs` chega ao motor —, o `applicable_to` da regra e
+as fixtures na linguagem certa.
+
+Armadilha que a review pegou e que vale para qualquer linguagem futura: a lista de extensões
+existia **três vezes** — scan completo (`DEFAULT_INCLUDE`), scan incremental (`getChangedFiles`) e
+o listener do `watch` (`WATCH_EXTENSIONS`). Habilitar só a primeira deixaria `review --incremental`
+e `par-lint watch` silenciosamente cegos para C#. As três agora derivam de `SOURCE_EXTENSIONS`;
+a próxima linguagem entra em um lugar só.
+
+O que **não** custou nada: gramática. A regra casa expressão regular sobre o texto lido por
+`readSource` (`src/adapters/ast-grep.ts`), então roda em `.cs` sem que o ast-grep precise conhecer
+C#. Toda checagem desta onda que for puramente textual ou de linha herda esse caminho barato; as que
+precisarem de estrutura é que vão exigir a gramática.
+
+Limites conhecidos da primeira regra, aceitos no ACCEPT da review e válidos para toda checagem
+textual desta onda: string verbatim (`@"..."`) e raw multilinha não têm estado próprio na limpeza de
+linha; a pista de chamada de `.Result` não resolve tipo (`GetResponse().Result` de um envelope vira
+falso positivo, `GetAsync(BuildUri(id)).Result` vira falso negativo por causa dos parênteses
+aninhados); e a coluna do achado é medida sobre a linha já limpa, então desloca quando havia uma
+string antes do padrão. Nenhum é corrigível sem árvore sintática — que é justamente o que o ADR 0002
+não assume. As checagens estruturais desta onda são as que vão precisar da gramática.
+
+Efeito colateral medido, não presumido: com `**/*.cs` no discovery, um projeto C# passa a ser
+enumerado por inteiro e **só esta regra reage** — as 144 regras do catálogo declaram `applicable_to`
+não-vazio e o runner exige correspondência de tag, então não há achado espúrio de regra TypeScript
+sobre C#.
