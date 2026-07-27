@@ -63,6 +63,16 @@ describe('domain/data-clumps', () => {
     expect(findings).toHaveLength(0);
   });
 
+  it('reports only the widest group a set of functions shares', async () => {
+    const { findings } = await evaluateSource([
+      'function alpha(a: string, b: string, c: string, d: string) {}',
+      'function beta(a: string, b: string, c: string, d: string) {}',
+    ].join('\n'));
+
+    expect(findings).toHaveLength(1);
+    expect(findings[0]!.message).toContain('(a, b, c, d)');
+  });
+
   it('ignores anonymous lambdas', async () => {
     const { findings } = await evaluateSource([
       'export const handlers = [',
