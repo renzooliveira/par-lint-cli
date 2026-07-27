@@ -83,6 +83,17 @@ describe('facts/extract-typescript functions', () => {
     expect(store.functions[0]).toMatchObject({ name: 'load', statementCount: 2 });
   });
 
+  // A `try` groups statements without choosing between them: the choice is the
+  // `catch`, which the branch count already charges, and a `finally` makes none
+  // at all. Left whole, it is the wrapper that hides the most work of any.
+  it('counts through a try and its finally to the statements they hold', async () => {
+    const store = await extract(
+      `function load(id: string) {\n  try {\n    audit(id);\n    return find(id);\n  } finally {\n    close();\n  }\n}\n`,
+    );
+
+    expect(store.functions[0]).toMatchObject({ name: 'load', statementCount: 3 });
+  });
+
   // One statement is not one decision, so the statement count cannot stand in
   // for this: a try, a switch and a conditional expression each fit in a single
   // statement and each takes one path or another.

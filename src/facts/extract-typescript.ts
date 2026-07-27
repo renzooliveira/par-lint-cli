@@ -53,6 +53,15 @@ const BLOCK_KIND = 'statement_block';
 const DECLARATION_KINDS = new Set(['lexical_declaration', 'variable_declaration']);
 
 /**
+ * Syntax that holds statements without deciding anything of its own. A `try`
+ * chooses nothing — it runs what it holds — and a `finally` runs whatever
+ * happened before it, so both group the way a bare block does. The `catch` is
+ * left out on the rule the count already follows: it is a decision, and what a
+ * decision holds is the decision's.
+ */
+const GROUPING_KINDS = new Set(['try_statement', 'finally_clause']);
+
+/**
  * Nodes where control takes one path or another. A `switch` is counted by its
  * cases rather than by the statement, since the statement itself chooses
  * nothing; the same reasoning puts the recovery on the `catch`, not the `try`.
@@ -320,6 +329,13 @@ function statementsIn(node: AstNode): number {
   if (kind === 'labeled_statement') {
     const body = node.field('body');
     return body ? statementsIn(body) : 1;
+  }
+  // Only the blocks under the wrapper are descended into: a `catch` sits among
+  // the same children and is the one clause whose contents are its own.
+  if (GROUPING_KINDS.has(kind)) {
+    return namedChildren(node)
+      .filter((child) => kindOf(child) === 'statement_block' || GROUPING_KINDS.has(kindOf(child)))
+      .reduce((total, child) => total + statementsIn(child), 0);
   }
   if (kind !== 'statement_block') return 1;
 
