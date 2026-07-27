@@ -656,6 +656,20 @@ function toClassFact(node: AstNode, index: number, hint: string | null): ClassFa
   };
 }
 
+/**
+ * The class this node opens, if it opens one. The id is handed back rather than
+ * written into the scope from in here, so what the children inherit is settled
+ * in a single place.
+ */
+function declareClass(node: AstNode, nodeKind: string, scope: Scope, state: State): string | null {
+  if (!isClass(node, nodeKind)) return null;
+
+  const classFact = toClassFact(node, state.tables.classes.length, scope.hint);
+  state.tables.classes.push(classFact);
+
+  return classFact.id;
+}
+
 /** The field a class body writes, recorded against the class that declares it. */
 function recordField(node: AstNode, nodeKind: string, scope: Scope, state: State): void {
   if (nodeKind !== FIELD_KIND || !scope.owner) return;
@@ -799,11 +813,10 @@ function walk(node: AstNode, scope: Scope, state: State): void {
     next.functionId = id;
   }
 
-  if (isClass(node, nodeKind)) {
-    const classFact = toClassFact(node, tables.classes.length, scope.hint);
-    tables.classes.push(classFact);
-    next.owner = classFact.id;
-    next.enclosingClass = classFact.id;
+  const classId = declareClass(node, nodeKind, scope, state);
+  if (classId) {
+    next.owner = classId;
+    next.enclosingClass = classId;
   }
 
   recordField(node, nodeKind, scope, state);
