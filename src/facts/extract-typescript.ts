@@ -1,6 +1,19 @@
 import { getFileRoot, type AstNode } from '../adapters/ast-grep.js';
 import { hashText } from '../engine/cache.js';
 import { ANONYMOUS_FUNCTION } from './schema.js';
+import {
+  BINDING_NAME_KINDS,
+  DEFAULTED_PATTERNS,
+  MEMBER_KIND,
+  TRANSPARENT_KINDS,
+  isBranch,
+  isClass,
+  kindOf,
+  namedChildren,
+  rangeKey,
+  typeTextOf,
+  unwrap,
+} from './typescript/ast-node.js';
 import type {
   ClassFact,
   FactStore,
@@ -13,21 +26,8 @@ import type {
 
 const FIELD_KIND = 'public_field_definition';
 const METHOD_KIND = 'method_definition';
-const MEMBER_KIND = 'member_expression';
 
 const PRIMITIVE_TYPES = new Set(['string', 'number', 'boolean', 'bigint', 'symbol']);
-
-/**
- * Kinds that open a class. A class handed back as a value declares its members
- * exactly like a named one, so what makes a class here is the body it writes and
- * not whether a statement or an expression holds it. The `class` keyword carries
- * the same kind as the expression it opens, and is told apart by having no body.
- */
-const CLASS_KINDS = new Set(['class_declaration', 'class', 'abstract_class_declaration']);
-
-function isClass(node: AstNode, nodeKind: string): boolean {
-  return CLASS_KINDS.has(nodeKind) && node.field('body') !== null;
-}
 
 const FUNCTION_KINDS = new Map<string, FunctionKind>([
   ['function_declaration', 'function'],
@@ -87,57 +87,11 @@ const COMPUTED_KEY_KIND = 'computed_property_name';
  */
 const GROUPING_KINDS = new Set(['try_statement', 'finally_clause']);
 
-/**
- * Nodes where control takes one path or another. A `switch` is counted by its
- * cases rather than by the statement, since the statement itself chooses
- * nothing; the same reasoning puts the recovery on the `catch`, not the `try`.
- * The `?.` is here for what it does rather than how it reads: it either reaches
- * through or yields undefined, and each one in a chain decides that again.
- */
-const BRANCH_KINDS = new Set([
-  'if_statement',
-  'catch_clause',
-  'switch_case',
-  'switch_default',
-  'ternary_expression',
-  'for_statement',
-  'for_in_statement',
-  'while_statement',
-  'do_statement',
-  'optional_chain',
-]);
-
-/** Operators that decide whether the right side runs at all. */
-const SHORT_CIRCUIT = new Set(['&&', '||', '??']);
-
 /** Patterns that bind several names at once instead of naming the parameter. */
 const BINDING_PATTERNS = new Set(['object_pattern', 'array_pattern']);
 
-/** Nodes inside a pattern that bind a name, as opposed to naming a property read. */
-const BINDING_NAME_KINDS = new Set(['identifier', 'shorthand_property_identifier_pattern']);
-
-/** Pattern nodes that pair a binding with the value to fall back to. */
-const DEFAULTED_PATTERNS = new Set(['object_assignment_pattern', 'assignment_pattern']);
-
 /** Modifiers that make a parameter declare the member it fills, with no assignment written. */
 const PROPERTY_MODIFIERS = new Set(['accessibility_modifier', 'readonly', 'override_modifier']);
-
-/**
- * Syntax that wraps an expression without changing the subject it denotes,
- * mapped to where its operand sits among the named children. Everything puts
- * the operand first except the angle-bracket assertion, which writes the type
- * ahead of the value it asserts about. What unites them is that each one leaves
- * the subject it wraps identical — not that each one disappears, since
- * parentheses survive into JavaScript whenever precedence needs them.
- */
-const TRANSPARENT_KINDS = new Map<string, 'first' | 'last'>([
-  ['parenthesized_expression', 'first'],
-  ['non_null_expression', 'first'],
-  ['as_expression', 'first'],
-  ['satisfies_expression', 'first'],
-  ['instantiation_expression', 'first'],
-  ['type_assertion', 'last'],
-]);
 
 /**
  * Nodes that hand back a new subject. The value is new, but it still came from
@@ -165,16 +119,6 @@ const CALLEE_FIELDS = new Map([
   ['call_expression', 'function'],
   ['new_expression', 'constructor'],
 ]);
-
-/** The grammar types kind() as a union over the whole node vocabulary, not as a plain string. */
-function kindOf(node: AstNode): string {
-  return String(node.kind());
-}
-
-/** Annotations arrive as ": Type"; the leading colon is syntax, not part of the type. */
-function typeTextOf(node: AstNode): string | null {
-  return node.field('type')?.text().replace(/^:\s*/, '') ?? null;
-}
 
 /**
  * Callee of what initialized the field. The operand of a call is its first named
@@ -550,39 +494,6 @@ function namesDeclaredIn(node: AstNode): string[] {
         return name ? patternNames(name) : [];
       });
   });
-}
-
-/** Whether the node is a point where control takes one path or another. */
-function isBranch(node: AstNode, nodeKind: string): boolean {
-  if (BRANCH_KINDS.has(nodeKind)) return true;
-
-  return nodeKind === 'binary_expression' && SHORT_CIRCUIT.has(node.field('operator')?.text() ?? '');
-}
-
-function rangeKey(node: AstNode): string {
-  const { start, end } = node.range();
-  return `${start.line}:${start.column}:${end.line}:${end.column}`;
-}
-
-/** Keywords and punctuation are anonymous; only real nodes carry a name. */
-function namedChildren(node: AstNode): AstNode[] {
-  return node.children().filter((child) => child.isNamed());
-}
-
-/** Syntax that wraps an expression without changing the subject it denotes. */
-function unwrap(node: AstNode): AstNode {
-  let current = node;
-
-  for (;;) {
-    const side = TRANSPARENT_KINDS.get(kindOf(current));
-    if (!side) return current;
-
-    const operands = namedChildren(current);
-    const inner = side === 'first' ? operands[0] : operands[operands.length - 1];
-    if (!inner) return current;
-
-    current = inner;
-  }
 }
 
 /**
