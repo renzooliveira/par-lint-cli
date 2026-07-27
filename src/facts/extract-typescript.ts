@@ -15,9 +15,13 @@ import {
   unwrap,
 } from './typescript/ast-node.js';
 import {
+  FUNCTION_KINDS,
+  METHOD_KIND,
   bindingNamesOf,
+  methodKindOf,
   parameterNodes,
   storedParameter,
+  toFunctionFact,
   toParamFact,
 } from './typescript/function-facts.js';
 import type {
@@ -25,26 +29,11 @@ import type {
   FactStore,
   FieldFact,
   FunctionFact,
-  FunctionKind,
   ParamFact,
   RefFact,
 } from './schema.js';
 
 const FIELD_KIND = 'public_field_definition';
-const METHOD_KIND = 'method_definition';
-
-const FUNCTION_KINDS = new Map<string, FunctionKind>([
-  ['function_declaration', 'function'],
-  ['function_expression', 'function'],
-  ['method_definition', 'method'],
-  // A declaration with no body is still a declaration of behavior. An interface
-  // method is the domain's contract surface, and leaving it out would hide from
-  // every rule the signatures written where the domain is most visible.
-  ['method_signature', 'method'],
-  // The grammar node is TypeScript's; the fact is the language-neutral concept.
-  ['arrow_function', 'lambda'],
-]);
-
 /** The node holding what a function is handed, as opposed to what it does. */
 const SIGNATURE_KIND = 'formal_parameters';
 
@@ -79,15 +68,6 @@ const SELF_NAMED_DECLARATIONS = new Set([
 
 /** The node that picks a property by expression rather than naming a binding. */
 const COMPUTED_KEY_KIND = 'computed_property_name';
-
-/**
- * Syntax that holds statements without deciding anything of its own. A `try`
- * chooses nothing — it runs what it holds — and a `finally` runs whatever
- * happened before it, so both group the way a bare block does. The `catch` is
- * left out on the rule the count already follows: it is a decision, and what a
- * decision holds is the decision's.
- */
-const GROUPING_KINDS = new Set(['try_statement', 'finally_clause']);
 
 /**
  * Nodes that hand back a new subject. The value is new, but it still came from
@@ -151,100 +131,6 @@ function decoratorsOf(node: AstNode): string[] {
   }
 
   return names;
-}
-
-/**
- * A method declaration carries its own category: the grammar puts a bare
- * `get`/`set` token ahead of an accessor, and the constructor is named by the
- * language. Folding all three into `method` would leave a rule unable to tell
- * construction from behavior.
- */
-function methodKindOf(node: AstNode): FunctionKind {
-  // The marker sits among the declaration's own children, after any modifier —
-  // reading only the first child would miss `public get` and `static get`.
-  for (const child of node.children()) {
-    const kind = kindOf(child);
-    if (kind === 'get') return 'getter';
-    if (kind === 'set') return 'setter';
-  }
-
-  return node.field('name')?.text() === 'constructor' ? 'constructor' : 'method';
-}
-
-function nameOf(node: AstNode, hint: string | null): string {
-  return node.field('name')?.text() ?? hint ?? ANONYMOUS_FUNCTION;
-}
-
-function toFunctionFact(
-  node: AstNode,
-  kind: FunctionKind,
-  owner: string | null,
-  parentId: string | null,
-  hint: string | null,
-  index: number,
-  paramCount: number,
-): FunctionFact {
-  const range = node.range();
-  const line = range.start.line + 1;
-  const endLine = range.end.line + 1;
-
-  return {
-    id: `f${index}`,
-    name: nameOf(node, hint),
-    owner,
-    parentId,
-    kind,
-    line,
-    endLine,
-    paramCount,
-    lineCount: endLine - line + 1,
-    statementCount: statementCountOf(node),
-    // Filled once the whole body has been walked; the fact is about what the
-    // body holds, and none of it has been read yet at this point.
-    branchCount: 0,
-    ownCallCount: 0,
-  };
-}
-
-/**
- * Statements a body holds, seen through the wrappers that only group them. A
- * label names a statement and a bare block scopes one, and neither changes what
- * runs inside — so counting either as one would let any amount of work be
- * written as the single statement a pure hand-off is allowed. Everything else
- * counts as one, however much it nests: what a decision holds is the decision's,
- * and the branch count is what says so.
- */
-function statementsIn(node: AstNode): number {
-  const kind = kindOf(node);
-  if (kind === 'labeled_statement') {
-    const body = node.field('body');
-    return body ? statementsIn(body) : 1;
-  }
-  // Only the blocks under the wrapper are descended into: a `catch` sits among
-  // the same children and is the one clause whose contents are its own.
-  if (GROUPING_KINDS.has(kind)) {
-    return namedChildren(node)
-      .filter((child) => kindOf(child) === 'statement_block' || GROUPING_KINDS.has(kindOf(child)))
-      .reduce((total, child) => total + statementsIn(child), 0);
-  }
-  if (kind !== 'statement_block') return 1;
-
-  return namedChildren(node)
-    .filter((child) => kindOf(child) !== 'comment')
-    .reduce((total, child) => total + statementsIn(child), 0);
-}
-
-/**
- * Statements the body holds. A body that is an expression rather than a block —
- * the concise arrow — is the one statement it evaluates, and a declaration with
- * no body at all states nothing to count.
- */
-function statementCountOf(node: AstNode): number {
-  const body = node.field('body');
-  if (!body) return 0;
-  if (kindOf(body) !== 'statement_block') return 1;
-
-  return statementsIn(body);
 }
 
 interface Tables {
