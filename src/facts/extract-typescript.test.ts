@@ -140,6 +140,7 @@ describe('facts/extract-typescript functions', () => {
       'const parenthesized = ((value: number) => value * 2);',
       'const cast = ((value: number) => value * 2) as Doubler;',
       'const asserted = ((value: number) => value * 2)!;',
+      'const instantiated = (<T>(value: T) => value)<number>;',
       '',
     ].join('\n'));
 
@@ -147,6 +148,7 @@ describe('facts/extract-typescript functions', () => {
       'parenthesized',
       'cast',
       'asserted',
+      'instantiated',
     ]);
   });
 

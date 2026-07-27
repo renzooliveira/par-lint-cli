@@ -47,13 +47,15 @@ const PARAMETER_KINDS = new Set(['required_parameter', 'optional_parameter']);
  * Syntax that wraps an expression without changing the subject it denotes,
  * mapped to where its operand sits among the named children. Everything puts
  * the operand first except the angle-bracket assertion, which writes the type
- * ahead of the value it asserts about.
+ * ahead of the value it asserts about. What unites them is that each one is
+ * erased on the way to JavaScript, so none of them can be the subject itself.
  */
 const TRANSPARENT_KINDS = new Map<string, 'first' | 'last'>([
   ['parenthesized_expression', 'first'],
   ['non_null_expression', 'first'],
   ['as_expression', 'first'],
   ['satisfies_expression', 'first'],
+  ['instantiation_expression', 'first'],
   ['type_assertion', 'last'],
 ]);
 
