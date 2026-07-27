@@ -35,6 +35,35 @@ describe('facts/extract-typescript functions', () => {
     });
   });
 
+  // Whether a function does one thing or decides along the way is not in its
+  // line count — a single statement may be written across many lines — and not
+  // in its accesses either, since a guard clause reaches no member at all.
+  it('counts the statements the body holds directly', async () => {
+    const store = await extract(
+      `function guard(v: number) {\n  if (v < 0) {\n    throw new Error('bad');\n  }\n  return load(v);\n}\n`,
+    );
+
+    expect(store.functions[0]).toMatchObject({ name: 'guard', statementCount: 2, lineCount: 6 });
+  });
+
+  it('counts a body written as an expression as the one statement it evaluates', async () => {
+    const store = await extract(`const double = (n: number) => n * 2;\n`);
+
+    expect(store.functions[0]).toMatchObject({ name: 'double', statementCount: 1 });
+  });
+
+  it('counts nothing for a declaration that states no body', async () => {
+    const store = await extract(`interface Repo {\n  load(id: string): Order;\n}\n`);
+
+    expect(store.functions[0]).toMatchObject({ name: 'load', statementCount: 0 });
+  });
+
+  it('does not count a comment as a statement', async () => {
+    const store = await extract(`function load(id: string) {\n  // the only thing it does\n  return find(id);\n}\n`);
+
+    expect(store.functions[0]).toMatchObject({ name: 'load', statementCount: 1 });
+  });
+
   it('attributes a class method to its owner', async () => {
     const store = await extract(`class Svc {\n  handle(input: string): void {}\n}\n`);
 

@@ -199,6 +199,22 @@ describe('domain/middle-man', () => {
     expect(findings[0]!.message).toContain('3/3');
   });
 
+  // A guard reaches no member at all, so counting accesses cannot see it. The
+  // class that refuses the call on its own terms before passing it on is
+  // deciding something, which is the opposite of adding no value.
+  it('does not count a method that decides something before delegating', async () => {
+    const { findings } = await evaluateSource([
+      'class OrderFacade {',
+      '  constructor(private svc: OrderService) {}',
+      "  getAll(limit: number) { if (limit < 0) throw new Error('bad'); return this.svc.getAll(limit); }",
+      "  getById(id: string) { if (!id) throw new Error('bad'); return this.svc.getById(id); }",
+      "  create(data: CreateOrderDto) { if (!data) throw new Error('bad'); return this.svc.create(data); }",
+      '}',
+    ].join('\n'));
+
+    expect(findings).toHaveLength(0);
+  });
+
   it('leaves a class sitting exactly on the threshold alone', async () => {
     const { findings } = await evaluateSource([
       'class OrderFacade {',

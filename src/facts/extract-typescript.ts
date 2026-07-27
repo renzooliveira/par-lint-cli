@@ -228,7 +228,21 @@ function toFunctionFact(
     endLine,
     paramCount,
     lineCount: endLine - line + 1,
+    statementCount: statementCountOf(node),
   };
+}
+
+/**
+ * Statements the body holds directly. A body that is an expression rather than
+ * a block — the concise arrow — is the one statement it evaluates, and a
+ * declaration with no body at all states nothing to count.
+ */
+function statementCountOf(node: AstNode): number {
+  const body = node.field('body');
+  if (!body) return 0;
+  if (kindOf(body) !== 'statement_block') return 1;
+
+  return namedChildren(body).filter((child) => kindOf(child) !== 'comment').length;
 }
 
 interface Tables {

@@ -38,6 +38,14 @@ export interface FunctionFact {
   endLine: number;
   paramCount: number;
   lineCount: number;
+  /**
+   * Statements the body holds directly, and 0 when the function declares no
+   * body. One statement is the whole of what the function does; more than one
+   * means it decided something along the way. No count of member accesses
+   * reveals that — a guard clause reaches no member at all — and line count
+   * cannot either, since a statement may be written across many lines.
+   */
+  statementCount: number;
 }
 
 export interface ParamFact {

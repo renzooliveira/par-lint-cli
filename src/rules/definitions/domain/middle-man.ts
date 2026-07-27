@@ -1,5 +1,6 @@
 import type { FactRule } from '../../../facts/rule.js';
 import type { FactQuery } from '../../../facts/query.js';
+import type { FunctionFact } from '../../../facts/schema.js';
 import { createFinding } from '../../../engine/finding.js';
 
 const DEFAULT_THRESHOLD = 0.8;
@@ -18,6 +19,13 @@ const SELF_ROOT = 'this';
 const DELEGATION_DEPTH = 2;
 
 /**
+ * Statements a pass-through body holds: the one that hands the question on.
+ * Anything the method does before or after that is the method's own work, and
+ * a guard clause is invisible to every other fact — it reaches no member.
+ */
+const PASS_THROUGH_STATEMENTS = 1;
+
+/**
  * A field the class filled by calling something. The call may have fetched a
  * collaborator or built state of the class's own, and the facts hold the callee
  * as opaque text — so which one it is cannot be read, only guessed at by name.
@@ -26,17 +34,17 @@ const FIELD_FROM_CALL = 'field_initialized_by_call';
 
 /**
  * The member a method hands its whole question to, or null when the method does
- * anything else. Three conditions, and dropping any one of them lets something
- * else through: the reach has to be the only one the method makes, or the
- * method decided something between two reaches; it has to be a call, or the
- * method read a value to decide with rather than passing the question on; and
- * it has to stop at the member, or the method walked past it.
- *
- * A call the method makes without a receiver — `audit(order)` — is in no ref at
- * all, so a method that does that before delegating still reads as a pass-through.
+ * anything else. Four conditions, and dropping any one of them lets something
+ * else through: the body has to be the one statement, or the method decided
+ * something on the way; the reach has to be the only one the method makes, or
+ * the method went somewhere else too; it has to be a call, or the method read a
+ * value to decide with rather than passing the question on; and it has to stop
+ * at the member, or the method walked past it.
  */
-function passThroughMember(query: FactQuery, functionId: string): string | null {
-  const refs = query.byFunction(functionId)?.refs ?? [];
+function passThroughMember(query: FactQuery, fn: FunctionFact): string | null {
+  if (fn.statementCount !== PASS_THROUGH_STATEMENTS) return null;
+
+  const refs = query.byFunction(fn.id)?.refs ?? [];
   const only = refs[0];
   if (refs.length !== 1 || !only!.isCall) return null;
   if (only!.root !== SELF_ROOT || only!.depth !== DELEGATION_DEPTH) return null;
@@ -86,7 +94,7 @@ export const middleManRule: FactRule = {
       let undecided = 0;
 
       for (const fn of methods) {
-        const member = passThroughMember(query, fn.id);
+        const member = passThroughMember(query, fn);
         if (member === null) continue;
         if (handedOver.has(member)) delegating += 1;
         else if (fromCall.has(member)) undecided += 1;
