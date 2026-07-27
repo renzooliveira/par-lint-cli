@@ -60,22 +60,34 @@ export const dataClumpsRule: FactRule = {
       }
     }
 
-    // A group the same functions take is already described by the widest group
-    // they share: every window inside it would repeat that one finding, and the
-    // windows of a signature of N parameters grow with N². Two groups survive
-    // side by side only when different functions take them, which is the case
-    // where each one says something the other does not.
-    const widest = new Map<string, [string, Clump]>();
+    // A group is already described by a wider group the same functions take:
+    // every window inside that one would repeat the finding, and the windows of
+    // a signature of N parameters grow with N². Only containment justifies
+    // dropping a group — the same functions can take two groups without either
+    // being inside the other, and there each one says something the other does
+    // not.
+    const byTakers = new Map<string, [string, Clump][]>();
     for (const [combo, clump] of clumps) {
       if (clump.functions.length < minOccurrences) continue;
       const takers = clump.ids.join('|');
-      const current = widest.get(takers);
-      if (!current || combo.split(',').length > current[0].split(',').length) {
-        widest.set(takers, [combo, clump]);
-      }
+      const group = byTakers.get(takers);
+      if (group) group.push([combo, clump]);
+      else byTakers.set(takers, [[combo, clump]]);
     }
 
-    const findings = [...widest.values()]
+    const maximal: [string, Clump][] = [];
+    for (const group of byTakers.values()) {
+      const names = group.map(([combo]) => new Set(combo.split(',')));
+      group.forEach((entry, index) => {
+        const own = names[index]!;
+        const inside = names.some((other, position) => position !== index
+          && other.size > own.size
+          && [...own].every((name) => other.has(name)));
+        if (!inside) maximal.push(entry);
+      });
+    }
+
+    const findings = maximal
       .map(([combo, clump]) => createFinding({
         rule_id: 'domain/data-clumps',
         rule_version: '2.0.0',

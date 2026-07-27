@@ -73,7 +73,7 @@ describe('domain/data-clumps', () => {
     expect(findings[0]!.message).toContain('(productId, quantity, userId)');
   });
 
-  it('reports only the widest group a set of functions shares', async () => {
+  it('drops a group contained in a wider one the same functions share', async () => {
     const { findings } = await evaluateSource([
       'function alpha(a: string, b: string, c: string, d: string) {}',
       'function beta(a: string, b: string, c: string, d: string) {}',
@@ -81,6 +81,17 @@ describe('domain/data-clumps', () => {
 
     expect(findings).toHaveLength(1);
     expect(findings[0]!.message).toContain('(a, b, c, d)');
+  });
+
+  it('keeps two groups the same functions share when neither contains the other', async () => {
+    const { findings } = await evaluateSource([
+      'function alpha(a: string, b: string, c: string, m: string, w: string, x: string, y: string, z: string) {}',
+      'function beta(a: string, b: string, c: string, n: string, w: string, x: string, y: string, z: string) {}',
+    ].join('\n'));
+
+    expect(findings).toHaveLength(2);
+    expect(findings[0]!.message).toContain('(a, b, c)');
+    expect(findings[1]!.message).toContain('(w, x, y, z)');
   });
 
   it('ignores anonymous lambdas', async () => {
