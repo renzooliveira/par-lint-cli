@@ -409,6 +409,19 @@ describe('facts/extract-typescript refs', () => {
     expect(asserted.refs).toMatchObject([{ root: 'order', prop: 'customer', depth: 2 }]);
   });
 
+  // Applying type arguments writes them after the value, so the subject is the
+  // operand on the left. Reading the wrong side would silently stop the chain at
+  // the instantiation and report a shallower access than the source performs.
+  it('reads past a type instantiation to the value it applies to', async () => {
+    const store = await extract(
+      `function read(service: Service) {\n  return (service.make<string>).value;\n}\n`,
+    );
+
+    expect(store.refs).toMatchObject([
+      { root: 'service', prop: 'make', terminal: 'value', depth: 2 },
+    ]);
+  });
+
   it('attributes each ref to the function that contains it', async () => {
     const store = await extract(
       `function outer(a: A) {\n  return a.x;\n}\nfunction other(b: B) {\n  return b.y;\n}\n`,
