@@ -681,6 +681,22 @@ function recordBranch(node: AstNode, nodeKind: string, scope: Scope, state: Stat
   state.branches.set(scope.functionId, (state.branches.get(scope.functionId) ?? 0) + 1);
 }
 
+/**
+ * The member an assignment stores a parameter into. An assignment under a
+ * decision may never happen, and a name a local has taken over is not the
+ * parameter any more — neither states where the member came from.
+ */
+function recordStoredParameter(node: AstNode, nodeKind: string, scope: Scope, state: State): void {
+  if (nodeKind !== 'assignment_expression' || !scope.functionId || scope.decided) return;
+
+  const stored = storedParameter(node);
+  if (!stored || scope.shadowed.has(stored.param)) return;
+
+  const byName = state.stored.get(scope.functionId) ?? new Map<string, string[]>();
+  byName.set(stored.param, [...(byName.get(stored.param) ?? []), stored.member]);
+  state.stored.set(scope.functionId, byName);
+}
+
 function walk(node: AstNode, scope: Scope, state: State): void {
   const { tables } = state;
   const nodeKind = kindOf(node);
@@ -759,14 +775,7 @@ function walk(node: AstNode, scope: Scope, state: State): void {
 
   recordBranch(node, nodeKind, scope, state);
 
-  if (nodeKind === 'assignment_expression' && scope.functionId && !scope.decided) {
-    const stored = storedParameter(node);
-    if (stored && !scope.shadowed.has(stored.param)) {
-      const byName = state.stored.get(scope.functionId) ?? new Map<string, string[]>();
-      byName.set(stored.param, [...(byName.get(stored.param) ?? []), stored.member]);
-      state.stored.set(scope.functionId, byName);
-    }
-  }
+  recordStoredParameter(node, nodeKind, scope, state);
 
   const calleeField = CALLEE_FIELDS.get(nodeKind);
   if (calleeField) {
