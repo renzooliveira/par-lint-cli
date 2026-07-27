@@ -426,10 +426,10 @@ Próxima da fila: `middle-man`.
 
 Era uma `RuleDefinition` com dois regexes: um reconhecia método pela assinatura em UMA linha, o outro
 reconhecia delegação por `return this.x.y(`. Virou `FactRule` lendo `functions` + `refs` + `params` +
-`fields`. Foi **a migração mais cara da fase até aqui — seis REJECTs seguidos (r16 a r21)** — e a
-razão é a mesma nas seis: a pergunta "este método é um repasse puro?" tem uma cauda longa de formas
+`fields`. Foi **a migração mais cara da fase até aqui — sete REJECTs seguidos (r16 a r22)** — e a
+razão é a mesma nas sete: a pergunta "este método é um repasse puro?" tem uma cauda longa de formas
 em que o TypeScript escreve trabalho próprio, e cada rodada revelou outra camada dela. As três
-últimas rodadas mostraram a segunda cara do problema: **a correção de uma rodada é a fonte dos
+rodadas do meio mostraram a segunda cara do problema: **a correção de uma rodada é a fonte dos
 achados da seguinte**, sempre por ser aplicada em um só dos caminhos que precisavam dela.
 
 **A r16 devolveu REJECT com 4 MAJOR**, todos procedentes, fechados em `81b28e5` e `f58b54c`. **A r17
@@ -514,12 +514,35 @@ de fluxo; `GROUPING_KINDS` passou nas quatro combinações, inclusive `try` anin
 `ownCallCount` mantém as chamadas de um closure escrito no default. As formas de pattern pedidas —
 rest, aninhamento, renomeado com default, `for (const { x } of …)`, `catch ({ code })` — passaram.
 
-**Estado ao fim da regra:** 863 testes (2 skipped), typecheck em 0, self-scan em 0 issues. Validação
+**A r22 devolveu REJECT com 1 MAJOR — e ele procede**, verificado por sonda antes de qualquer
+correção: `namesDeclaredIn` não via os nomes que uma **declaração de recurso** toma. A gramática
+escreve `using service = make()` como `expression_statement > assignment_expression`, com a
+palavra-chave como token anônimo à frente do binding, e `await using` põe ainda um `await_expression`
+no meio; nenhum dos dois é `lexical_declaration`, então o bloco passava direto e creditava ao
+parâmetro sombreado o que o recurso recebeu. O controle com `const` na mesma sonda devolvia
+`assignedTo: []` corretamente, o que isola o defeito nas duas formas novas. Fechou em `793bd43`.
+
+**Por que este caso não é o `namespace` da r21:** o argumento estrutural é o mesmo — o parser lê a
+linha como `expression_statement` — mas a conclusão se inverte, porque o que decidiu lá foi a
+**validade**, não a forma do nó. `namespace` em bloco de função é TS1235; `using` e `await using`
+compilam com `tsc --strict` (verificado, exit 0). Pertencer ao domínio válido é o critério, e aqui ele
+manda incluir.
+
+**A sonda achou o que a review não pediu:** removida a guarda da palavra-chave, **o mutante sobreviveu
+à suíte inteira**. Faltava o controle de que uma escrita comum a um nome que o bloco nunca declarou
+segue sendo a atribuição que este fato existe para registrar — sem ele, ler toda atribuição como
+declaração silenciaria justamente o caso contado. O teste entrou junto, e agora os dois mutantes
+(guarda da palavra-chave e descida no `await`) morrem.
+
+**Estado ao fim da regra:** 866 testes (2 skipped), typecheck em 0, self-scan em 0 issues. Validação
 fim-a-fim pela CLI sobre as fixtures do revisor, repetida após a r20 e de novo após a r21: os
 **5 falsos positivos seguem sumidos** e os **2 falsos negativos seguem detectados**.
 
-**Dívida declarada, e ela cresceu de novo:** a régua completa de `src/` está em **356** contra o
-baseline **341** de `f58b54c` — **+15**, todos abaixo de `error` (o self-scan bloqueante segue em 0).
+**Dívida declarada, e ela cresceu de novo:** a régua completa de `src/` está em **357** contra o
+baseline **341** de `f58b54c` — **+16**, todos abaixo de `error` (o self-scan bloqueante segue em 0).
+O único achado somado pela r22 é `functional/prefer-readonly-parameter` sobre `resourceBindingIn`, a
+25ª ocorrência da mesma regra no arquivo: todos os helpers recebem o nó do mesmo jeito, e marcar só o
+novo o faria o único destoante entre os 25.
 O `walk` foi de 95 para **118 linhas** e `extract-typescript.ts` de 562 para **mais de 720**, com
 `arch/god-file` acusando tanto as linhas quanto a contagem de funções — que subiu de novo nesta
 rodada, com `patternNames`. Refatorar o `walk` exige mandato próprio e já foi adiado **três** rodadas;
