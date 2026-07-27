@@ -72,14 +72,14 @@ export const middleManRule: FactRule = {
       const methods = view.methods.filter((fn) => fn.kind === 'method');
       if (methods.length < MIN_METHODS) continue;
 
-      // Handed to the class from outside — the only shape of collaborator the
-      // facts state outright, and the one that recognizes the classic injection:
-      // a field declared bare and filled by the constructor is indistinguishable
-      // from state of the class's own until the constructor's parameters name it.
-      // A parameter that declares no member reaches no `this.x` that compiles,
-      // so taking every parameter name costs nothing on source that type-checks.
+      // Handed to the class from outside: the member the constructor stores a
+      // parameter into, whether the signature declares it or the body assigns
+      // it. What the parameter is called does not answer this — a collaborator
+      // may be stored under another name, and a member the class built for
+      // itself may share a name with a parameter that never reaches it.
       const ctor = view.methods.find((fn) => fn.kind === 'constructor');
-      const handedOver = new Set((ctor ? query.byFunction(ctor.id)?.params ?? [] : []).map((param) => param.name));
+      const params = ctor ? query.byFunction(ctor.id)?.params ?? [] : [];
+      const handedOver = new Set(params.flatMap((param) => (param.assignedTo === null ? [] : [param.assignedTo])));
       const fromCall = new Set(view.fields.filter((field) => field.initCall !== null).map((field) => field.name));
 
       let delegating = 0;

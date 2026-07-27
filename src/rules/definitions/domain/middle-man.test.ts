@@ -106,6 +106,24 @@ describe('domain/middle-man', () => {
     expect(abstentions).toHaveLength(0);
   });
 
+  // A parameter that shares a member's name is not the member's origin. The
+  // constructor here takes a seed it never keeps, and the array stays state the
+  // class wrote out for itself.
+  it('does not count a member whose name a parameter merely repeats', async () => {
+    const { findings, abstentions } = await evaluateSource([
+      'class CartService {',
+      '  private items: string[] = [];',
+      '  constructor(items: string[]) { this.reset(); }',
+      '  add(item: string) { this.items.push(item); }',
+      '  removeFirst() { this.items.shift(); }',
+      '  sortItems() { this.items.sort(); }',
+      '}',
+    ].join('\n'));
+
+    expect(findings).toHaveLength(0);
+    expect(abstentions).toHaveLength(0);
+  });
+
   it('abstains when the member comes from a field built by a call', async () => {
     const { findings, abstentions } = await evaluateSource([
       'class OrderFacade {',
@@ -153,6 +171,24 @@ describe('domain/middle-man', () => {
       'class OrderFacade {',
       '  private svc: OrderService;',
       '  constructor(svc: OrderService) { this.svc = svc; }',
+      '  getAll() { return this.svc.getAll(); }',
+      '  getById(id: string) { return this.svc.getById(id); }',
+      '  create(data: CreateOrderDto) { return this.svc.create(data); }',
+      '}',
+    ].join('\n'));
+
+    expect(findings).toHaveLength(1);
+    expect(findings[0]!.message).toContain('3/3');
+  });
+
+  // What makes the member a collaborator is the constructor keeping the
+  // parameter, not the two sharing a name — renaming the parameter changes
+  // nothing about where the member came from.
+  it('counts a collaborator the constructor assigns under another name', async () => {
+    const { findings } = await evaluateSource([
+      'class OrderFacade {',
+      '  private svc: OrderService;',
+      '  constructor(service: OrderService) { this.svc = service; }',
       '  getAll() { return this.svc.getAll(); }',
       '  getById(id: string) { return this.svc.getById(id); }',
       '  create(data: CreateOrderDto) { return this.svc.create(data); }',

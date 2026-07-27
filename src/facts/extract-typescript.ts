@@ -43,6 +43,9 @@ const FUNCTION_KINDS = new Map<string, FunctionKind>([
 
 const PARAMETER_KINDS = new Set(['required_parameter', 'optional_parameter']);
 
+/** Modifiers that make a parameter declare the member it fills, with no assignment written. */
+const PROPERTY_MODIFIERS = new Set(['accessibility_modifier', 'readonly', 'override_modifier']);
+
 /**
  * Syntax that wraps an expression without changing the subject it denotes,
  * mapped to where its operand sits among the named children. Everything puts
@@ -148,15 +151,36 @@ function parameterNodes(node: AstNode): AstNode[] {
 
 function toParamFact(node: AstNode, functionId: string, position: number): ParamFact {
   const typeText = typeTextOf(node);
+  // A parenthesis-free arrow parameter is the bare identifier, with no pattern field.
+  const name = node.field('pattern')?.text() ?? node.text();
 
   return {
     functionId,
-    // A parenthesis-free arrow parameter is the bare identifier, with no pattern field.
-    name: node.field('pattern')?.text() ?? node.text(),
+    name,
     typeText,
     isPrimitive: typeText !== null && PRIMITIVE_TYPES.has(typeText),
     position,
+    // A parameter the signature declares as a member is stored under its own
+    // name, with no assignment to read anywhere in the body.
+    assignedTo: node.children().some((child) => PROPERTY_MODIFIERS.has(kindOf(child))) ? name : null,
   };
+}
+
+/**
+ * The member and parameter of `this.x = y`, or null for anything else. Storing
+ * a parameter is the constructor keeping what it was handed; an assignment of
+ * anything else is the function writing a value of its own.
+ */
+function storedParameter(node: AstNode): { member: string; param: string } | null {
+  const left = node.field('left');
+  const right = node.field('right');
+  if (!left || !right || kindOf(left) !== MEMBER_KIND || kindOf(unwrap(right)) !== 'identifier') return null;
+
+  const object = left.field('object');
+  if (!object || kindOf(unwrap(object)) !== 'this') return null;
+
+  const member = left.field('property')?.text();
+  return member ? { member, param: unwrap(right).text() } : null;
 }
 
 /**
@@ -240,6 +264,13 @@ interface State {
    * member to read when its turn comes.
    */
   invoked: Set<string>;
+  /**
+   * Members each function stores its parameters into: function id, then
+   * parameter name to member name. The parameters are recorded on the way into
+   * the function, before the body that keeps them has been read, so the
+   * assignments wait here until the whole file is walked.
+   */
+  stored: Map<string, Map<string, string>>;
 }
 
 function rangeKey(node: AstNode): string {
@@ -410,6 +441,15 @@ function walk(node: AstNode, scope: Scope, state: State): void {
     });
   }
 
+  if (nodeKind === 'assignment_expression' && scope.functionId) {
+    const stored = storedParameter(node);
+    if (stored) {
+      const byName = state.stored.get(scope.functionId) ?? new Map<string, string>();
+      byName.set(stored.param, stored.member);
+      state.stored.set(scope.functionId, byName);
+    }
+  }
+
   const calleeField = CALLEE_FIELDS.get(nodeKind);
   if (calleeField) {
     const callee = node.field(calleeField);
@@ -437,12 +477,18 @@ export async function extractTypescriptFacts(filePath: string, cwd: string): Pro
   const root = await getFileRoot(filePath, cwd);
   const tables: Tables = { functions: [], params: [], classes: [], fields: [], refs: [] };
 
+  const stored = new Map<string, Map<string, string>>();
+
   if (root) {
     walk(
       root,
       { owner: null, enclosingClass: null, hint: null, functionId: null },
-      { tables, consumed: new Set(), invoked: new Set() },
+      { tables, consumed: new Set(), invoked: new Set(), stored },
     );
+
+    for (const param of tables.params) {
+      param.assignedTo ??= stored.get(param.functionId)?.get(param.name) ?? null;
+    }
   }
 
   return {

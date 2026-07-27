@@ -47,6 +47,14 @@ export interface ParamFact {
   typeText: string | null;
   isPrimitive: boolean;
   position: number;
+  /**
+   * Member of the enclosing class this parameter is stored into, or null when
+   * the function does not keep it. Keeping a parameter is what makes a member a
+   * collaborator handed in from outside, and it is not recoverable from names:
+   * the member may be stored under another name, and a member the class built
+   * for itself may share a name with a parameter that never reaches it.
+   */
+  assignedTo: string | null;
 }
 
 export interface ClassFact {

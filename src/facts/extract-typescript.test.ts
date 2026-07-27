@@ -206,9 +206,35 @@ describe('facts/extract-typescript params', () => {
     const store = await extract(`function send(to: string, payload: Envelope): void {}\n`);
 
     expect(store.params).toEqual([
-      { functionId: 'f0', name: 'to', typeText: 'string', isPrimitive: true, position: 0 },
-      { functionId: 'f0', name: 'payload', typeText: 'Envelope', isPrimitive: false, position: 1 },
+      { functionId: 'f0', name: 'to', typeText: 'string', isPrimitive: true, position: 0, assignedTo: null },
+      { functionId: 'f0', name: 'payload', typeText: 'Envelope', isPrimitive: false, position: 1, assignedTo: null },
     ]);
+  });
+
+  // A parameter the constructor keeps is what makes a member a collaborator
+  // handed to the class from outside. A rule left to correlate names calls a
+  // member the class built for itself a collaborator whenever some parameter
+  // happens to repeat its name.
+  it('records the member a parameter declared as a property fills', async () => {
+    const store = await extract(`class A {\n  constructor(private svc: Svc, readonly log: Log, plain: P) {}\n}\n`);
+
+    expect(store.params).toMatchObject([
+      { name: 'svc', assignedTo: 'svc' },
+      { name: 'log', assignedTo: 'log' },
+      { name: 'plain', assignedTo: null },
+    ]);
+  });
+
+  it('records the member an assignment stores the parameter into, under any name', async () => {
+    const store = await extract(`class A {\n  private svc: Svc;\n  constructor(service: Svc) {\n    this.svc = service;\n  }\n}\n`);
+
+    expect(store.params).toMatchObject([{ name: 'service', assignedTo: 'svc' }]);
+  });
+
+  it('leaves a parameter the body never stores unassigned', async () => {
+    const store = await extract(`class A {\n  private items: string[] = [];\n  constructor(items: string[]) {\n    this.reset();\n  }\n}\n`);
+
+    expect(store.params).toMatchObject([{ name: 'items', assignedTo: null }]);
   });
 
   it('keeps optional and defaulted parameters, with no type text when none is written', async () => {
