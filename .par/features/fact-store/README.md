@@ -426,9 +426,11 @@ Próxima da fila: `middle-man`.
 
 Era uma `RuleDefinition` com dois regexes: um reconhecia método pela assinatura em UMA linha, o outro
 reconhecia delegação por `return this.x.y(`. Virou `FactRule` lendo `functions` + `refs` + `params` +
-`fields`. Foi **a migração mais cara da fase até aqui — cinco REJECTs seguidos (r16 a r20)** — e a
-razão é a mesma nas cinco: a pergunta "este método é um repasse puro?" tem uma cauda longa de formas
-em que o TypeScript escreve trabalho próprio, e cada rodada revelou outra camada dela.
+`fields`. Foi **a migração mais cara da fase até aqui — seis REJECTs seguidos (r16 a r21)** — e a
+razão é a mesma nas seis: a pergunta "este método é um repasse puro?" tem uma cauda longa de formas
+em que o TypeScript escreve trabalho próprio, e cada rodada revelou outra camada dela. As três
+últimas rodadas mostraram a segunda cara do problema: **a correção de uma rodada é a fonte dos
+achados da seguinte**, sempre por ser aplicada em um só dos caminhos que precisavam dela.
 
 **A r16 devolveu REJECT com 4 MAJOR**, todos procedentes, fechados em `81b28e5` e `f58b54c`. **A r17
 devolveu REJECT com 4 MAJOR + 1 MINOR** e o usuário decidiu **ampliar o schema** em vez de aceitar as
@@ -490,9 +492,31 @@ estava certo: o comentário de `statementsIn` declara que *"what a decision hold
 um statement, uma decisão. A correção que valeu foi a que a política existente sustentava, não a
 prescrita.
 
-**Estado ao fim da regra:** 860 testes (2 skipped), typecheck em 0, self-scan em 0 issues. Validação
-fim-a-fim pela CLI sobre as fixtures do revisor, repetida após a r20: os **5 falsos positivos seguem
-sumidos** e os **2 falsos negativos seguem detectados**.
+**A r21 devolveu REJECT com 2 MAJOR + 1 MINOR, e os dois MAJOR eram defeitos da própria correção do
+achado 4 da r20** — a coleta de nomes declarados estava errada nas duas pontas. `patternNames` descia
+em `computed_property_name` e tomava como declarado o nome que uma chave computada apenas *lê*, de
+modo que `const { [key]: local }` custava ao parâmetro `key` a atribuição legítima; e
+`SELF_NAMED_DECLARATIONS` listava só as duas formas mais simples, deixando generator, classe abstrata
+e enum creditarem um local ao parâmetro que ele sombreia. O MINOR era o ramo que exclui o lado
+direito de um default, implementado e sem teste. Os três fecharam em `c171aad`.
+
+**Onde o revisor errou o caso, não o achado:** ele incluiu `namespace service {}` entre as formas que
+reproduziriam o sintoma. Dentro de um bloco de função isso não é sintaxe válida — `tsc` responde
+**TS1235** ("a namespace declaration is only allowed at the top level of a namespace or module"), e o
+parser lê a linha como `expression_statement`, sem declaração nenhuma. `internal_module` ficou fora do
+conjunto pelo mesmo motivo que o `with` ficou fora de `GROUPING_KINDS`: não pertence ao domínio
+válido. As outras três variantes procediam e entraram.
+
+**O que a r21 confirmou como sólido**, atacando de propósito: o reset de `shadowed` na fronteira de
+função **não** produziu o falso positivo procurado; a guarda de `bound` tem um falso negativo apenas
+quando o default nunca retorna (um IIFE que só lança), preço aceito porque prová-lo exigiria análise
+de fluxo; `GROUPING_KINDS` passou nas quatro combinações, inclusive `try` aninhado em `finally`; e
+`ownCallCount` mantém as chamadas de um closure escrito no default. As formas de pattern pedidas —
+rest, aninhamento, renomeado com default, `for (const { x } of …)`, `catch ({ code })` — passaram.
+
+**Estado ao fim da regra:** 863 testes (2 skipped), typecheck em 0, self-scan em 0 issues. Validação
+fim-a-fim pela CLI sobre as fixtures do revisor, repetida após a r20 e de novo após a r21: os
+**5 falsos positivos seguem sumidos** e os **2 falsos negativos seguem detectados**.
 
 **Dívida declarada, e ela cresceu de novo:** a régua completa de `src/` está em **356** contra o
 baseline **341** de `f58b54c` — **+15**, todos abaixo de `error` (o self-scan bloqueante segue em 0).
