@@ -52,8 +52,23 @@ const BLOCK_KIND = 'statement_block';
 /** Statements that introduce a name for the block they are written in. */
 const DECLARATION_KINDS = new Set(['lexical_declaration', 'variable_declaration']);
 
-/** Declarations that carry their own name instead of holding declarators. */
-const SELF_NAMED_DECLARATIONS = new Set(['function_declaration', 'class_declaration']);
+/**
+ * Declarations that carry their own name instead of holding declarators. Each
+ * spelling the language allows inside a block belongs here: the abstract class
+ * is already read as a class elsewhere in this file, and a generator and an enum
+ * take the name over as plainly as the two shorter forms do. A namespace is not
+ * one of them — it is only allowed at the top level of a namespace or module.
+ */
+const SELF_NAMED_DECLARATIONS = new Set([
+  'function_declaration',
+  'generator_function_declaration',
+  'class_declaration',
+  'abstract_class_declaration',
+  'enum_declaration',
+]);
+
+/** The node that picks a property by expression rather than naming a binding. */
+const COMPUTED_KEY_KIND = 'computed_property_name';
 
 /**
  * Syntax that holds statements without deciding anything of its own. A `try`
@@ -446,6 +461,10 @@ interface State {
 function patternNames(node: AstNode): string[] {
   const kind = kindOf(node);
   if (BINDING_NAME_KINDS.has(kind)) return [node.text()];
+  // A computed key is an expression picking which property to read, so the
+  // names it mentions are read there rather than taken over here — the same
+  // standing the key of a renamed property has.
+  if (kind === COMPUTED_KEY_KIND) return [];
   if (DEFAULTED_PATTERNS.has(kind)) {
     const left = node.field('left');
     return left ? patternNames(left) : [];

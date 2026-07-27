@@ -514,6 +514,27 @@ describe('facts/extract-typescript params', () => {
     expect(store.params).toMatchObject([{ name: 'service', assignedTo: [] }]);
   });
 
+  // A computed key is an expression choosing which property to read, not a name
+  // the block takes over — the same reason the key of a renamed property is not
+  // one. Reading it as a binding costs the parameter it happens to mention.
+  it('keeps an assignment a computed key in the same block never took over', async () => {
+    const store = await extract(
+      `class A {\n  private svc: S;\n  constructor(key: K) {\n    {\n      const { [key]: local } = source;\n      this.svc = key;\n    }\n  }\n}\n`,
+    );
+
+    expect(store.params).toMatchObject([{ name: 'key', assignedTo: ['svc'] }]);
+  });
+
+  // The fallback on the right of a default is a value the declaration reaches
+  // for, not a name it declares.
+  it('keeps an assignment the fallback of a defaulted local never took over', async () => {
+    const store = await extract(
+      `class A {\n  private svc: S;\n  constructor(service: S) {\n    {\n      const { local = service } = source;\n      this.svc = service;\n    }\n  }\n}\n`,
+    );
+
+    expect(store.params).toMatchObject([{ name: 'service', assignedTo: ['svc'] }]);
+  });
+
   // A function and a class name themselves instead of holding a declarator, and
   // the name is the block's all the same.
   it('drops an assignment a function declared in the same block took over', async () => {
@@ -541,6 +562,26 @@ describe('facts/extract-typescript params', () => {
     );
 
     expect(store.params).toMatchObject([{ name: 'service', assignedTo: [] }]);
+  });
+
+  // Every spelling of a self-named declaration a block accepts takes the name
+  // over the same way. Enumerating only the two plainest ones leaves the rest
+  // crediting a local to the parameter it shadows. A namespace is not among them
+  // here: TS1235 puts it at the top level of a namespace or module, nowhere else.
+  it('drops an assignment any self-named declaration in the same block took over', async () => {
+    const declarations = [
+      'abstract class service {}',
+      'function* service() {}',
+      'enum service { Own }',
+    ];
+
+    for (const declaration of declarations) {
+      const store = await extract(
+        `class A {\n  private svc: S;\n  constructor(service: S) {\n    {\n      ${declaration}\n      this.svc = service;\n    }\n  }\n}\n`,
+      );
+
+      expect(store.params, declaration).toMatchObject([{ name: 'service', assignedTo: [] }]);
+    }
   });
 
   // A name taken over outside is not taken over inside: a function that writes
