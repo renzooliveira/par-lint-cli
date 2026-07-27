@@ -178,6 +178,16 @@ describe('facts/extract-typescript functions', () => {
     expect(store.functions[0]).toMatchObject({ name: 'wrap', ownCallCount: 1 });
   });
 
+  // The fact is a count, not a flag: a body doing two things of its own is
+  // further from a hand-off than one doing a single thing.
+  it('counts each call the body makes on its own', async () => {
+    const store = await extract(
+      `class A {\n  create(input: I) {\n    return this.svc.create(validate(input), audit(input));\n  }\n}\n`,
+    );
+
+    expect(store.functions[0]).toMatchObject({ name: 'create', ownCallCount: 2 });
+  });
+
   // The fact counts what the body calls. A default is the caller's omission
   // being settled before the body runs, so charging it to the body would report
   // work the function never does — and would hide a hand-off behind it.
@@ -455,6 +465,15 @@ describe('facts/extract-typescript params', () => {
     expect(store.params).toMatchObject([{ name: 'primary', assignedTo: ['primary', 'alias'] }]);
   });
 
+  // The signature and the body can name the same member, and it is one member
+  // either way. Stating it twice would have the parameter fill more of the class
+  // than the class has.
+  it('states a member once when the signature and the body both fill it', async () => {
+    const store = await extract(`class A {\n  constructor(private svc: S) {\n    this.svc = svc;\n  }\n}\n`);
+
+    expect(store.params).toMatchObject([{ name: 'svc', assignedTo: ['svc'] }]);
+  });
+
   // One parameter taken apart hands in several collaborators, and each name in
   // the pattern keeps its own. They all belong to the parameter that binds them.
   it('records every member a taken-apart parameter is stored into', async () => {
@@ -500,6 +519,17 @@ describe('facts/extract-typescript params', () => {
   it('drops an assignment a function declared in the same block took over', async () => {
     const store = await extract(
       `class A {\n  private svc: S;\n  constructor(service: S) {\n    {\n      function service() {}\n      this.svc = service;\n    }\n  }\n}\n`,
+    );
+
+    expect(store.params).toMatchObject([{ name: 'service', assignedTo: [] }]);
+  });
+
+  // `var` is taken over where it is written just as the block-scoped ones are;
+  // that it also reaches beyond the block is a separate matter, and the wider
+  // reach is the one this fact declines to model.
+  it('drops an assignment a var in the same block took over', async () => {
+    const store = await extract(
+      `class A {\n  private svc: S;\n  constructor(service: S) {\n    {\n      var service = buildOwn();\n      this.svc = service;\n    }\n  }\n}\n`,
     );
 
     expect(store.params).toMatchObject([{ name: 'service', assignedTo: [] }]);
@@ -578,6 +608,15 @@ describe('facts/extract-typescript params', () => {
   it('keeps the names beside a defaulted binding in the same pattern', async () => {
     const store = await extract(
       `class A {\n  private a: S;\n  private b: S;\n  constructor({ injected = fallback, other }: Deps) {\n    this.a = injected;\n    this.b = other;\n  }\n}\n`,
+    );
+
+    expect(store.params).toMatchObject([{ assignedTo: ['b'] }]);
+  });
+
+  // Taking a signature apart by position raises the same doubt as by name.
+  it('keeps the names beside a defaulted binding in an array pattern', async () => {
+    const store = await extract(
+      `class A {\n  private a: S;\n  private b: S;\n  constructor([injected = fallback, other]: S[]) {\n    this.a = injected;\n    this.b = other;\n  }\n}\n`,
     );
 
     expect(store.params).toMatchObject([{ assignedTo: ['b'] }]);
