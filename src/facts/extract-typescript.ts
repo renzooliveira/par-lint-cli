@@ -421,7 +421,7 @@ interface State {
 function namesDeclaredIn(node: AstNode): string[] {
   return namedChildren(node)
     .filter((child) => DECLARATION_KINDS.has(kindOf(child)))
-    .flatMap((declaration) => namedChildren(declaration))
+    .flatMap(namedChildren)
     .filter((declarator) => kindOf(declarator) === 'variable_declarator')
     .flatMap((declarator) => {
       const name = declarator.field('name');
