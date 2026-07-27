@@ -656,6 +656,20 @@ function toClassFact(node: AstNode, index: number, hint: string | null): ClassFa
   };
 }
 
+/** The field a class body writes, recorded against the class that declares it. */
+function recordField(node: AstNode, nodeKind: string, scope: Scope, state: State): void {
+  if (nodeKind !== FIELD_KIND || !scope.owner) return;
+
+  state.tables.fields.push({
+    classId: scope.owner,
+    name: node.field('name')?.text() ?? ANONYMOUS_FUNCTION,
+    typeText: typeTextOf(node),
+    initCall: initCallOf(node),
+    decorators: decoratorsOf(node),
+    line: node.range().start.line + 1,
+  });
+}
+
 function walk(node: AstNode, scope: Scope, state: State): void {
   const { tables } = state;
   const nodeKind = kindOf(node);
@@ -730,16 +744,7 @@ function walk(node: AstNode, scope: Scope, state: State): void {
     next.enclosingClass = classFact.id;
   }
 
-  if (nodeKind === FIELD_KIND && scope.owner) {
-    tables.fields.push({
-      classId: scope.owner,
-      name: node.field('name')?.text() ?? ANONYMOUS_FUNCTION,
-      typeText: typeTextOf(node),
-      initCall: initCallOf(node),
-      decorators: decoratorsOf(node),
-      line: node.range().start.line + 1,
-    });
-  }
+  recordField(node, nodeKind, scope, state);
 
   if (scope.functionId && !scope.inSignature && isBranch(node, nodeKind)) {
     state.branches.set(scope.functionId, (state.branches.get(scope.functionId) ?? 0) + 1);
