@@ -63,6 +63,16 @@ describe('domain/data-clumps', () => {
     expect(findings).toHaveLength(0);
   });
 
+  it('groups the same names written in a different order', async () => {
+    const { findings } = await evaluateSource([
+      'function alpha(userId: string, productId: string, quantity: number) {}',
+      'function beta(quantity: number, userId: string, productId: string) {}',
+    ].join('\n'));
+
+    expect(findings).toHaveLength(1);
+    expect(findings[0]!.message).toContain('(productId, quantity, userId)');
+  });
+
   it('reports only the widest group a set of functions shares', async () => {
     const { findings } = await evaluateSource([
       'function alpha(a: string, b: string, c: string, d: string) {}',
