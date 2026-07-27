@@ -1,79 +1,195 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { middleManRule } from './middle-man.js';
+import { categorizeFile } from '../../../discovery/categorizer.js';
 import { parLintConfigSchema } from '../../../config/schema.js';
-import type { CategorizedFile } from '../../../discovery/categorizer.js';
-
-vi.mock('../../../adapters/ast-grep.js', () => ({
-  readSource: vi.fn(),
-}));
-
-import { readSource } from '../../../adapters/ast-grep.js';
-const mockedRead = vi.mocked(readSource);
+import { getFactStore, clearFactStoreCache } from '../../../facts/store.js';
+import { createFactQuery } from '../../../facts/query.js';
+import type { FactRuleResult } from '../../../facts/rule.js';
 
 const config = parLintConfigSchema.parse({ project: { name: 'test' } });
-const file: CategorizedFile = { path: 'src/app/order.facade.ts', tags: ['is_typescript'] };
+const dirs: string[] = [];
+
+async function evaluateSource(source: string, ruleConfig = config): Promise<FactRuleResult> {
+  const dir = await mkdtemp(path.join(tmpdir(), 'middle-man-'));
+  await writeFile(path.join(dir, 'order.facade.ts'), source, 'utf-8');
+  dirs.push(dir);
+  const store = await getFactStore('order.facade.ts', dir);
+
+  return middleManRule.evaluate({
+    store,
+    query: createFactQuery(store),
+    file: categorizeFile('order.facade.ts'),
+    config: ruleConfig,
+  });
+}
 
 describe('domain/middle-man', () => {
-  it('detects class where all methods delegate', async () => {
-    mockedRead.mockResolvedValue(`
-class OrderFacade {
-  constructor(private svc: OrderService) {}
-  getAll() {
-    return this.svc.getAll();
-  }
-  getById(id: string) {
-    return this.svc.getById(id);
-  }
-  create(data: any) {
-    return this.svc.create(data);
-  }
-  delete(id: string) {
-    return this.svc.delete(id);
-  }
-}
-`);
-    const findings = await middleManRule.run(file, config, '/tmp');
-    expect(findings).toHaveLength(1);
-    expect(findings[0]!.message).toContain('OrderFacade');
-    expect(findings[0]!.message).toContain('4/4');
+  afterEach(async () => {
+    clearFactStoreCache();
+    await Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
   });
 
-  it('ignores class with real logic', async () => {
-    mockedRead.mockResolvedValue(`
-class OrderService {
-  constructor(private repo: OrderRepo) {}
-  getAll() {
-    return this.repo.getAll();
-  }
-  create(data: CreateOrderDto) {
-    const validated = this.validate(data);
-    const order = new Order(validated);
-    return this.repo.save(order);
-  }
-  update(id: string, data: UpdateOrderDto) {
-    const existing = this.repo.getById(id);
-    existing.apply(data);
-    return this.repo.save(existing);
-  }
-}
-`);
-    const findings = await middleManRule.run(file, config, '/tmp');
+  it('detects a class where every method delegates', async () => {
+    const { findings } = await evaluateSource([
+      'class OrderFacade {',
+      '  constructor(private svc: OrderService) {}',
+      '  getAll() { return this.svc.getAll(); }',
+      '  getById(id: string) { return this.svc.getById(id); }',
+      '  create(data: CreateOrderDto) { return this.svc.create(data); }',
+      '}',
+    ].join('\n'));
+
+    expect(findings).toHaveLength(1);
+    expect(findings[0]!.message).toContain('OrderFacade');
+    expect(findings[0]!.message).toContain('3/3');
+  });
+
+  it('ignores a class with real logic', async () => {
+    const { findings } = await evaluateSource([
+      'class OrderService {',
+      '  constructor(private repo: OrderRepo) {}',
+      '  getAll() { return this.repo.getAll(); }',
+      '  create(data: CreateOrderDto) {',
+      '    const order = this.validate(data);',
+      '    return this.repo.save(order);',
+      '  }',
+      '  update(id: string, data: UpdateOrderDto) {',
+      '    const existing = this.repo.getById(id);',
+      '    return this.repo.save(existing);',
+      '  }',
+      '}',
+    ].join('\n'));
+
     expect(findings).toHaveLength(0);
   });
 
-  it('ignores class with fewer than 3 methods', async () => {
-    mockedRead.mockResolvedValue(`
-class SmallFacade {
-  constructor(private svc: Service) {}
-  doA() {
-    return this.svc.doA();
-  }
-  doB() {
-    return this.svc.doB();
-  }
-}
-`);
-    const findings = await middleManRule.run(file, config, '/tmp');
+  it('ignores a class with fewer than 3 methods', async () => {
+    const { findings } = await evaluateSource([
+      'class SmallFacade {',
+      '  constructor(private svc: Service) {}',
+      '  doA() { return this.svc.doA(); }',
+      '  doB() { return this.svc.doB(); }',
+      '}',
+    ].join('\n'));
+
+    expect(findings).toHaveLength(0);
+  });
+
+  it('counts a delegation written without return', async () => {
+    const { findings } = await evaluateSource([
+      'class OrderFacade {',
+      '  constructor(private svc: OrderService) {}',
+      '  save(order: Order) { this.svc.save(order); }',
+      '  remove(id: string) { this.svc.remove(id); }',
+      '  clear() { this.svc.clear(); }',
+      '}',
+    ].join('\n'));
+
+    expect(findings).toHaveLength(1);
+    expect(findings[0]!.message).toContain('3/3');
+  });
+
+  it('does not count a field the class built itself', async () => {
+    const { findings, abstentions } = await evaluateSource([
+      'class CartService {',
+      '  private items: string[] = [];',
+      '  add(item: string) { this.items.push(item); }',
+      '  removeFirst() { this.items.shift(); }',
+      '  sortItems() { this.items.sort(); }',
+      '}',
+    ].join('\n'));
+
+    expect(findings).toHaveLength(0);
+    expect(abstentions).toHaveLength(0);
+  });
+
+  it('abstains when the member comes from a field built by a call', async () => {
+    const { findings, abstentions } = await evaluateSource([
+      'class OrderFacade {',
+      '  private svc = inject(OrderService);',
+      '  getAll() { return this.svc.getAll(); }',
+      '  getById(id: string) { return this.svc.getById(id); }',
+      '  create(data: CreateOrderDto) { return this.svc.create(data); }',
+      '}',
+    ].join('\n'));
+
+    expect(findings).toHaveLength(0);
+    expect(abstentions).toHaveLength(1);
+    expect(abstentions[0]!.reason).toBe('field_initialized_by_call');
+    expect(abstentions[0]!.detail).toContain('3/3');
+  });
+
+  it('does not count a chain that reaches past the collaborator', async () => {
+    const { findings } = await evaluateSource([
+      'class OrderFacade {',
+      '  getAll() { return this.svc.repo.getAll(); }',
+      '  getById(id: string) { return this.svc.repo.getById(id); }',
+      '  create(data: CreateOrderDto) { return this.svc.repo.create(data); }',
+      '}',
+    ].join('\n'));
+
+    expect(findings).toHaveLength(0);
+  });
+
+  it('does not count a call the class answers itself', async () => {
+    const { findings } = await evaluateSource([
+      'class OrderFacade {',
+      '  getAll() { return this.load(); }',
+      '  getById(id: string) { return this.load(id); }',
+      '  create(data: CreateOrderDto) { return this.build(data); }',
+      '}',
+    ].join('\n'));
+
+    expect(findings).toHaveLength(0);
+  });
+
+  it('respects a threshold set in the config', async () => {
+    const source = [
+      'class OrderFacade {',
+      '  constructor(private svc: OrderService, private log: Logger) {}',
+      '  getAll() { return this.svc.getAll(); }',
+      '  getById(id: string) { return this.svc.getById(id); }',
+      '  create(data: CreateOrderDto) { return this.svc.create(data); }',
+      '  audit(data: CreateOrderDto) {',
+      '    const entry = this.toEntry(data);',
+      '    return this.log.write(entry);',
+      '  }',
+      '}',
+    ].join('\n');
+    const loose = parLintConfigSchema.parse({
+      project: { name: 'test' },
+      rules: { 'domain/middle-man': { threshold: 0.7 } },
+    });
+
+    // 3 of 4 methods delegate: below the 0.8 default, above the 0.7 asked for.
+    expect((await evaluateSource(source)).findings).toHaveLength(0);
+    const { findings } = await evaluateSource(source, loose);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]!.message).toContain('3/4');
+  });
+
+  it('skips a test file', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'middle-man-'));
+    await writeFile(path.join(dir, 'order.facade.spec.ts'), [
+      'class OrderFacade {',
+      '  getAll() { return this.svc.getAll(); }',
+      '  getById(id: string) { return this.svc.getById(id); }',
+      '  create(data: CreateOrderDto) { return this.svc.create(data); }',
+      '}',
+    ].join('\n'), 'utf-8');
+    dirs.push(dir);
+    const store = await getFactStore('order.facade.spec.ts', dir);
+
+    const { findings } = middleManRule.evaluate({
+      store,
+      query: createFactQuery(store),
+      file: categorizeFile('order.facade.spec.ts'),
+      config,
+    });
+
     expect(findings).toHaveLength(0);
   });
 });
