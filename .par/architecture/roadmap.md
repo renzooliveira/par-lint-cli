@@ -2,10 +2,11 @@
 
 > Documento interno versionado. Consolidado em 2026-07-01 a partir de exploração do código com
 > evidência arquivo:linha; **revisado em 2026-07-26** com auditoria do estado real (Eixos 0, 4 e 5
-> novos). Cada item vira uma tarefa própria com intake/gate de roteamento antes de executar —
-> nada aqui autoriza execução direta.
+> novos); **atualizado em 2026-07-27** com o estado das entregas do Eixo 4 (fases 1–3 e as duas
+> dívidas estruturais pagas). Cada item vira uma tarefa própria com intake/gate de roteamento antes
+> de executar — nada aqui autoriza execução direta.
 
-## Estado atual (baseline verificado em 2026-07-26)
+## Estado atual (baseline verificado em 2026-07-27)
 
 - **207 regras**: 148 TS (`src/rules/definitions/`, 24 categorias) + 59 YAML (`rules/yaml/`, 18 categorias)
 - **Engine**: 5 modos YAML (`regex`, `metric`, `ast-grep`, `file-presence`, `related-file` —
@@ -14,7 +15,14 @@
 - **claude-context**: JSON com scan summary + issues (snippet 5 linhas, fix, confidence),
   agrupamento por file+rule, corte por `--max-issues` (default 10, `src/cli/commands/review.ts:38`)
   e `--max-tokens`, ordenado por severidade e `fix_complexity`
-- **Suíte**: `npx vitest run` → **174 suites / 681 testes, verdes, 12s**
+- **Fact store** (Eixo 4, fases 1–2 entregues): `src/facts/` com cinco tabelas (`functions`, `params`,
+  `classes`, `fields`, `refs`), `FactQuery` indexada, cache por `content_hash`, contrato `FactRule`
+  com abstenções. Extrator TS dividido em cinco camadas sob `src/facts/typescript/`
+- **Suíte**: `npx vitest run` → **179 suites / 872 testes (2 skipped), verdes, ~14s**
+- **Self-scan**: `typecheck` em 0, self-scan `--severity error` em **0 issues** (53 arquivos)
+- **Régua interna** (achados do par-lint sobre o próprio repo, severidade cheia): **371** contra
+  baseline **341** — o delta está explicado e classificado no `.par/features/fact-store/README.md`,
+  e três dos itens são defeitos das próprias regras (ver D8), não do código analisado
 - **Release**: repo público, CI verde (`.github/workflows/par-lint.yml`)
 
 ### Distribuição das 148 regras TS por categoria
@@ -119,6 +127,27 @@ vez de ganhar `eslint`: o repo nunca teve `eslint.config.js`, nada o referenciav
 `tsc --noEmit` estrito mais o self-scan do próprio par-lint — instalar eslint seria manter uma segunda
 base de regras num projeto cujo produto é um linter.
 
+### D8 — Três regras do próprio produto contam errado
+
+Descoberto em 2026-07-27, durante a divisão em camadas do extrator: a régua do repo subiu +1 sem que
+o código piorasse, e a investigação achou o motivo na regra, não no código.
+
+| Regra | Evidência | Defeito |
+|---|---|---|
+| `fp/let-reassignment` | `src/rules/definitions/fp/let-reassignment.ts:21-27` | Guarda declarações num `Map` indexado **só pelo nome**; declarações homônimas em funções diferentes colapsam numa só |
+| `typescript/function-too-many-params` | 7 falsos positivos no self-scan | Conta os campos do destructuring como parâmetros — acusa "4 parâmetros" em função de um só |
+| `fp/redundant-lambda` | mesma família | Confirmado pelo revisor externo na migração da 5ª regra |
+
+A consequência do primeiro é a mais séria e vale além deste repo: **um arquivo grande mascara
+achados**. O extrator antigo tinha três `let current` e a regra reportava um; separados em dois
+arquivos, cada um passou a reportar o seu. Isso significa que **a régua histórica subconta arquivos
+grandes** — toda comparação de régua feita antes de uma divisão de arquivo está enviesada para baixo.
+O código não piorou; a medição ficou menos errada.
+
+Os três estão na fila do item 4.5, que é onde a DSL declarativa substitui as implementações por
+varredura que produzem esse tipo de erro. Nenhum foi corrigido: mexer na regra durante uma refatoração
+mudaria a régua no meio da medição.
+
 ---
 
 ## Eixo 0 — Integridade (bloqueante, precede todo o resto)
@@ -198,10 +227,10 @@ store**, sobre o qual as regras são consultas puras.
 |---|---|---|---|
 | 4.1 | ~~Fact store sobre `@ast-grep/napi`, reaproveitando `rootCache` — tabelas `functions`, `refs`, `params`, `classes`~~ **entregue** | D2 | L |
 | 4.2 | ~~Contrato `evaluate(ctx) → { findings, abstentions }` + tiers de evidência~~ **entregue** | D1, D5 | M |
-| 4.3 | Migrar as 12 regras `domain/` para o novo contrato, com os testes atuais como rede | D3 | L |
+| 4.3 | Migrar as 12 regras `domain/` para o novo contrato, com os testes atuais como rede — **em curso: 5 de 12** | D3 | L |
 | 4.4 | Mover exceções de calibração (`SKIP_OBJECTS`, `SKIP_FILE_RE`) para configuração | D4 | M |
-| 4.5 | DSL declarativa sobre fatos (`select`/`where`/`group_by`/`having`) — sucessora do modo `regex` do YAML | — | L |
-| 4.6 | Tabela `imports` com `kind: value \| type` → destrava `arch/layer-violation` e dependência circular transitiva | — | M |
+| 4.5 | DSL declarativa sobre fatos (`select`/`where`/`group_by`/`having`) — sucessora do modo `regex` do YAML; absorve a fila do D8 | D8 | L |
+| 4.6 | Tabela `imports` com `kind: value \| type` → destrava `arch/layer-violation`, dependência circular transitiva e a guarda de aciclicidade que falta às camadas do extrator | — | M |
 
 **DoD do Eixo 4:** as 12 regras `domain/` avaliadas sobre fatos, com os 681 testes verdes; assinatura
 multilinha detectada; nenhuma exceção de calibração dentro do código de regra; abstenções presentes
@@ -233,6 +262,31 @@ contadas; e `dfs()` em `dependency-cruiser.ts`, com 1 primitivo real e não 4), 
 novo e real apareceu em `checkLayerViolation` (`dependency-cruiser.ts:126`), de assinatura
 multilinha — o D3 que a regex nunca alcançou. `confidence` subiu de 0,6 para 0,9 nas duas, derivada
 da `evidence_class` declarada.
+
+**Item 4.3 em curso — 5 de 12 (2026-07-27).** Migradas: `law-of-demeter` e `primitive-obsession`
+(junto do 4.2), depois `temporary-field`, `data-clumps` e `middle-man`. Pendentes as sete restantes:
+`anemic-entity`, `array-as-collection-anemic`, `external-mutation`, `feature-envy`,
+`inappropriate-intimacy`, `runtime-state-check`, `speculative-generality`. **`feature-envy` e
+`inappropriate-intimacy` são as duas regras que este documento usa como evidência de D3 e D4** — não
+são "mais sete iguais": migrá-las é o que fecha aqueles defeitos e carrega o item 4.4 junto.
+
+**Duas dívidas estruturais pagas no caminho**, ambas detalhadas em `.par/features/fact-store/README.md`:
+
+- **Dívida do `walk`** — a função central do extrator tinha 129 linhas e complexidade ciclomática 21.
+  Decomposta em oito extrações, uma por commit, ficou em **17 linhas**. Não era dívida cosmética: era
+  o nó onde nasceram nove REJECTs seguidos durante a 5ª regra migrada.
+- **Divisão em camadas** — `extract-typescript.ts` de **935 para 246 linhas** e de 35 para 9 funções,
+  em cinco camadas sob `src/facts/typescript/`; `arch/god-file` eliminado para o arquivo. Review
+  externa fechou em **ACCEPT**, com equivalência conferida declaração a declaração (63/63) e medição
+  pareada do bundle sem regressão de `extract_ms` (mediana +0,21%, IQR cruzando zero).
+
+Nos dois casos a prova de equivalência **não foi a suíte**, e sim o `fixtures/`: **1417 achados
+idênticos** antes e depois, `diff` vazio sobre a lista `arquivo:linha:regra` e mesmo SHA-256. Total
+igual com linhas trocadas seria regressão disfarçada — é o método a repetir nas próximas migrações.
+
+**Lacuna conhecida, hoje sem guarda automatizada:** um ciclo de import criado por re-export atravessa
+typecheck, build, suíte e self-scan sem ser detectado. A pilha `facts/typescript/` foi verificada
+acíclica por leitura, mas nada impede uma regressão futura reintroduzir ciclo. Quem fecha é o 4.6.
 
 ---
 
@@ -276,14 +330,21 @@ detalhe de TS que vazar para as tabelas.
 
 ## Sequência recomendada
 
-1. **Eixo 0 completo** — sem isso, o produto não instala limpo e o output mente sobre confiança
-2. **4.1 + 4.2** — fact store e contrato novo, coexistindo com as regras atuais (sem big bang)
-3. **4.3 + 4.4** — migrar `domain/`, a categoria com os defeitos mais graves e a melhor rede de testes
-4. **5.1 (spike)** — barato, isolado, e decide se o Eixo 5 existe
-5. **2.4 + 4.6** — cache granular e tabela de imports; juntos destravam regras relacionais e de camada
-6. **Ondas 3.1–3.2** intercaladas com **4.5**
-7. **5.2 + 5.3** — apenas se 5.1 passar
+1. ✅ **Eixo 0 completo** — sem isso, o produto não instala limpo e o output mente sobre confiança
+2. ✅ **4.1 + 4.2** — fact store e contrato novo, coexistindo com as regras atuais (sem big bang)
+3. ✅ **5.1 (spike)** — barato, isolado, decidiu que o Eixo 5 existe (gate aberto, antecipado por ser barato)
+4. ⏳ **4.3 + 4.4** — migrar `domain/`, a categoria com os defeitos mais graves e a melhor rede de
+   testes. **É aqui que a linha está: 5 de 12 migradas.** As duas dívidas estruturais que bloqueavam
+   o ritmo (o `walk` e o god file) foram pagas; a 6ª regra começa em terreno limpo
+5. **2.4 + 4.6** — cache granular e tabela de imports; juntos destravam regras relacionais, de camada
+   e a guarda de aciclicidade que hoje não existe
+6. **Ondas 3.1–3.2** intercaladas com **4.5** (que também limpa o D8)
+7. **5.2 + 5.3** — apenas se 5.1 passar (passou)
 8. **2.6 (`--fix`)** e ondas restantes — fase posterior
+
+**Próximo passo concreto:** 6ª regra `domain/` sobre fatos. As sete pendentes não são equivalentes —
+`feature-envy` e `inappropriate-intimacy` fecham D3 e D4 e trazem o 4.4 junto, então a escolha da
+próxima é decisão de intake, não automática.
 
 ### Por que a migração é incremental e não reescrita
 
@@ -294,6 +355,26 @@ categoria por categoria, mantendo os 681 testes verdes a cada passo.
 O ativo que uma reescrita descartaria não é o código — são os 174 arquivos de teste que codificam
 calibração acumulada contra código real. Cada exceção hardcoded do D4 tem uma história que só o
 teste preserva.
+
+---
+
+## Candidatos com escopo detalhado — NÃO contratados
+
+Oito features têm README próprio sob `.par/features/`, todas derivadas de
+`.par/architecture/future-improvements.md`. **Nenhuma está contratada** — cada uma declara no
+cabeçalho "detalhamento de escopo; não autoriza execução". Ficam indexadas aqui para que o backlog
+seja visível sem ser confundido com o plano aprovado acima.
+
+| Feature | Candidatos | Tema |
+|---|---|---|
+| `csharp-rule-wave` | F29 | Onda de regras para plataforma C# / .NET — depende dos itens 5.2/5.3 |
+| `untrusted-input-rules` | F21 | Entrada não confiável e injeção |
+| `hexagonal-boundary-rules` | F20 | Fronteiras de porta e adapter |
+| `inferred-conventions` | F15 | Convenção inferida do próprio projeto, em vez de configurada |
+| `write-time-integration` | F13, F16, F17 | Como a evidência chega ao agente: momento, conteúdo e canal |
+| `scoped-review` | F3, F4, F10 | Review com escopo — diff e risco por caminho |
+| `test-quality-rules` | F8, F9 | Qualidade do código de teste e testabilidade do código de produção |
+| `resource-concurrency-rules` | F2 | Recursos, concorrência e tratamento de erro |
 
 ---
 
