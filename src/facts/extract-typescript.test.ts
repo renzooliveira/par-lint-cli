@@ -590,6 +590,18 @@ describe('facts/extract-typescript params', () => {
     expect(store.params).toMatchObject([{ name: 'service', assignedTo: [] }]);
   });
 
+  // Nothing holds the await against the keyword. A comment written between them
+  // is a child of the await in its own right, ahead of the assignment, so taking
+  // the first child as the binding finds the comment and walks past a
+  // declaration the block plainly made.
+  it('drops an assignment an awaited resource behind a comment took over', async () => {
+    const store = await extract(
+      `class A {\n  private svc: S;\n  async run(service: S) {\n    {\n      await /* bridge */ using service = buildOwn();\n      this.svc = service;\n    }\n  }\n}\n`,
+    );
+
+    expect(store.params).toMatchObject([{ name: 'service', assignedTo: [] }]);
+  });
+
   // Several resources are declared as one sequence, and the grammar writes the
   // keyword on the first of them alone — every one after it reads exactly like a
   // plain assignment. What makes them declarations is the statement they open,
@@ -609,6 +621,20 @@ describe('facts/extract-typescript params', () => {
     );
 
     expect(store.params).toMatchObject([{ name: 'service', assignedTo: [] }]);
+  });
+
+  // The keyword rides on the first declarator alone, so a comment that hides it
+  // costs the whole sequence rather than one name: with no declaration found to
+  // open the statement, every resource in it reads as a plain assignment again.
+  it('drops the assignments every resource behind a comment took over', async () => {
+    const store = await extract(
+      `class A {\n  private svc: S;\n  private other: S;\n  async run(service: S, first: S) {\n    {\n      await /* bridge */ using first = buildOwn(), service = buildOwn();\n      this.svc = service;\n      this.other = first;\n    }\n  }\n}\n`,
+    );
+
+    expect(store.params).toMatchObject([
+      { name: 'service', assignedTo: [] },
+      { name: 'first', assignedTo: [] },
+    ]);
   });
 
   // A resource declared in the head of a loop belongs to the loop. The grammar

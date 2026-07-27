@@ -481,9 +481,15 @@ function patternNames(node: AstNode): string[] {
   return namedChildren(node).flatMap(patternNames);
 }
 
-/** The assignment a resource declarator is written as, past the await a disposal takes. */
+/**
+ * The assignment a resource declarator is written as, past the await a disposal
+ * takes and any comment standing between the two.
+ */
 function declaratorAssignment(node: AstNode): AstNode | null {
-  const assignment = kindOf(node) === 'await_expression' ? namedChildren(node)[0] : node;
+  const assignment =
+    kindOf(node) === 'await_expression'
+      ? namedChildren(node).find((child) => kindOf(child) !== 'comment')
+      : node;
 
   return assignment && kindOf(assignment) === 'assignment_expression' ? assignment : null;
 }
