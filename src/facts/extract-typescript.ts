@@ -460,12 +460,15 @@ function toRefFact(
   };
 }
 
-function toClassFact(node: AstNode, index: number): ClassFact {
+function toClassFact(node: AstNode, index: number, hint: string | null): ClassFact {
   const members = node.field('body')?.children() ?? [];
 
   return {
     id: `c${index}`,
-    name: node.field('name')?.text() ?? ANONYMOUS_FUNCTION,
+    // A class the source holds in a binding is named after it, exactly as an
+    // anonymous function is, and the language agrees: `const C = class {}`
+    // leaves `C.name` as 'C'.
+    name: node.field('name')?.text() ?? hint ?? ANONYMOUS_FUNCTION,
     line: node.range().start.line + 1,
     methodCount: members.filter((member) => kindOf(member) === METHOD_KIND).length,
     fieldCount: members.filter((member) => kindOf(member) === FIELD_KIND).length,
@@ -525,7 +528,7 @@ function walk(node: AstNode, scope: Scope, state: State): void {
   }
 
   if (isClass(node, nodeKind)) {
-    const classFact = toClassFact(node, tables.classes.length);
+    const classFact = toClassFact(node, tables.classes.length, scope.hint);
     tables.classes.push(classFact);
     next.owner = classFact.id;
     next.enclosingClass = classFact.id;

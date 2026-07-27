@@ -290,7 +290,7 @@ describe('domain/middle-man', () => {
     expect(findings[0]!.message).toContain('3/3');
   });
 
-  it('names a class the source declares without a name as anonymous', async () => {
+  it('names a class the source holds in a binding after that binding', async () => {
     const { findings } = await evaluateSource([
       'export const OrderFacade = class {',
       '  constructor(private svc: OrderService) {}',
@@ -301,7 +301,7 @@ describe('domain/middle-man', () => {
     ].join('\n'));
 
     expect(findings).toHaveLength(1);
-    expect(findings[0]!.message).toContain('(anonymous)');
+    expect(findings[0]!.message).toContain('OrderFacade');
   });
 
   // One collaborator may be kept under two names. Recording only the last of

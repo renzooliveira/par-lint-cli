@@ -104,6 +104,15 @@ describe('facts/extract-typescript functions', () => {
     ]);
   });
 
+  // A class held by a declarator is named after it, exactly as an anonymous
+  // function is — the language itself does this, so reporting the class as
+  // anonymous names it something the source never calls it.
+  it('names a class after the binding that holds it', async () => {
+    const store = await extract(`export const OrderFacade = class {\n  run(): void {}\n};\n`);
+
+    expect(store.classes[0]).toMatchObject({ name: 'OrderFacade' });
+  });
+
   it('attributes a class method to its owner', async () => {
     const store = await extract(`class Svc {\n  handle(input: string): void {}\n}\n`);
 
