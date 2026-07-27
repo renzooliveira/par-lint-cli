@@ -43,6 +43,9 @@ const FUNCTION_KINDS = new Map<string, FunctionKind>([
 
 const PARAMETER_KINDS = new Set(['required_parameter', 'optional_parameter']);
 
+/** The node holding what a function is handed, as opposed to what it does. */
+const SIGNATURE_KIND = 'formal_parameters';
+
 /**
  * Nodes where control takes one path or another. A `switch` is counted by its
  * cases rather than by the statement, since the statement itself chooses
@@ -326,6 +329,13 @@ interface Scope {
    * state as fact what the source leaves open.
    */
   decided: boolean;
+  /**
+   * Whether the walk is inside a signature rather than a body. A default settles
+   * what the caller left out before the body runs, so a decision written there
+   * is not one the body takes — and the exemption ends at the next function,
+   * since a closure sitting in a default still has a body of its own.
+   */
+  inSignature: boolean;
 }
 
 interface State {
@@ -498,6 +508,7 @@ function walk(node: AstNode, scope: Scope, state: State): void {
     // A function starts out having decided nothing: the decisions taken to
     // reach it are not decisions its own body takes.
     decided: !baseKind && (scope.decided || isBranch(node, nodeKind)),
+    inSignature: !baseKind && (scope.inSignature || nodeKind === SIGNATURE_KIND),
   };
   if (baseKind) {
     const kind = nodeKind === METHOD_KIND ? methodKindOf(node) : baseKind;
@@ -548,7 +559,7 @@ function walk(node: AstNode, scope: Scope, state: State): void {
     });
   }
 
-  if (scope.functionId && isBranch(node, nodeKind)) {
+  if (scope.functionId && !scope.inSignature && isBranch(node, nodeKind)) {
     state.branches.set(scope.functionId, (state.branches.get(scope.functionId) ?? 0) + 1);
   }
 
@@ -605,7 +616,14 @@ export async function extractTypescriptFacts(filePath: string, cwd: string): Pro
   if (root) {
     walk(
       root,
-      { owner: null, enclosingClass: null, hint: null, functionId: null, decided: false },
+      {
+        owner: null,
+        enclosingClass: null,
+        hint: null,
+        functionId: null,
+        decided: false,
+        inSignature: false,
+      },
       { tables, consumed: new Set(), invoked: new Set(), stored, branches, shadowed, bound },
     );
 

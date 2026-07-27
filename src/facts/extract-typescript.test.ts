@@ -98,6 +98,30 @@ describe('facts/extract-typescript functions', () => {
     expect(store.functions[0]).toMatchObject({ name: 'load', branchCount: 1 });
   });
 
+  // The fact counts what the body decides. A default is the caller's omission
+  // being settled before the body runs, so charging it to the body would report
+  // a decision the function never takes.
+  it('leaves a decision written in a parameter default out of the body count', async () => {
+    const store = await extract(
+      `function load(limit = configured || 10) {\n  return repo.load(limit);\n}\n`,
+    );
+
+    expect(store.functions[0]).toMatchObject({ name: 'load', branchCount: 0 });
+  });
+
+  // The exemption is the signature, not everything written inside it: a closure
+  // sitting in a default still has a body, and that body decides on its own.
+  it('still charges a closure inside a default for its own decision', async () => {
+    const store = await extract(
+      `function make(pick = (i: Item) => (i.ok ? 1 : 0)) {\n  return pick;\n}\n`,
+    );
+
+    expect(store.functions).toMatchObject([
+      { name: 'make', branchCount: 0 },
+      { name: '(anonymous)', branchCount: 1 },
+    ]);
+  });
+
   // A closure decides on its own behalf. Charging its branches to the method
   // that declares it would make a method holding a callback look like it
   // decides something it never does.
