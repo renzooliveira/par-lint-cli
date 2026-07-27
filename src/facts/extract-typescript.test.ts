@@ -90,6 +90,14 @@ describe('facts/extract-typescript functions', () => {
     expect(store.functions[0]).toMatchObject({ name: 'forward', branchCount: 0 });
   });
 
+  // Reaching through `?.` either invokes or yields undefined, which is the same
+  // choice an `if` writes — the shorter spelling does not make it fewer paths.
+  it('counts a reach guarded by optional chaining as a decision', async () => {
+    const store = await extract(`function load(repo?: Repo) {\n  return repo?.load();\n}\n`);
+
+    expect(store.functions[0]).toMatchObject({ name: 'load', branchCount: 1 });
+  });
+
   // A closure decides on its own behalf. Charging its branches to the method
   // that declares it would make a method holding a callback look like it
   // decides something it never does.

@@ -47,6 +47,8 @@ const PARAMETER_KINDS = new Set(['required_parameter', 'optional_parameter']);
  * Nodes where control takes one path or another. A `switch` is counted by its
  * cases rather than by the statement, since the statement itself chooses
  * nothing; the same reasoning puts the recovery on the `catch`, not the `try`.
+ * The `?.` is here for what it does rather than how it reads: it either reaches
+ * through or yields undefined, and each one in a chain decides that again.
  */
 const BRANCH_KINDS = new Set([
   'if_statement',
@@ -58,6 +60,7 @@ const BRANCH_KINDS = new Set([
   'for_in_statement',
   'while_statement',
   'do_statement',
+  'optional_chain',
 ]);
 
 /** Operators that decide whether the right side runs at all. */
