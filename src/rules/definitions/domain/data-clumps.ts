@@ -43,8 +43,9 @@ export const dataClumpsRule: FactRule = {
       // Sorted so that the same group written in a different order is the same
       // group: what repeats is the data travelling together, not the sequence.
       const names = (query.byFunction(fn.id)?.params ?? []).map((param) => param.name).sort();
-      if (names.length < minParams) continue;
 
+      // A signature shorter than the group being looked for enters no window:
+      // the loop below starts at `minParams` and stops at `names.length`.
       for (let size = minParams; size <= names.length; size++) {
         for (let start = 0; start + size <= names.length; start++) {
           const combo = names.slice(start, start + size).join(',');
