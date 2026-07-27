@@ -131,11 +131,6 @@ export interface Visit {
 }
 
 /**
- * Names a block declares for itself. Only what the block writes directly counts:
- * a declaration further in belongs to the block that holds it, which is where
- * the name is taken over and nowhere else.
- */
-/**
  * Names a binding pattern takes over. A defaulted binding is one of them, unlike
  * in a signature: what the default settles is the value the name holds, not
  * whether the block owns the name now. So the pair is entered on the left, and
@@ -194,6 +189,11 @@ function resourceBindingsIn(statement: AstNode): AstNode[] {
   });
 }
 
+/**
+ * Names a block declares for itself. Only what the block writes directly counts:
+ * a declaration further in belongs to the block that holds it, which is where
+ * the name is taken over and nowhere else.
+ */
 function namesDeclaredIn(node: AstNode): string[] {
   return namedChildren(node).flatMap((child) => {
     const kind = kindOf(child);
