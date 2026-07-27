@@ -426,8 +426,9 @@ Próxima da fila: `middle-man`.
 
 Era uma `RuleDefinition` com dois regexes: um reconhecia método pela assinatura em UMA linha, o outro
 reconhecia delegação por `return this.x.y(`. Virou `FactRule` lendo `functions` + `refs` + `params` +
-`fields`. Foi **a migração mais cara da fase até aqui — nove REJECTs seguidos (r16 a r24)** — e a
-razão é a mesma nas nove: a pergunta "este método é um repasse puro?" tem uma cauda longa de formas
+`fields`. Foi **a migração mais cara da fase até aqui — nove REJECTs seguidos (r16 a r24), e ACCEPT
+na r25** — e a razão é a mesma nas nove: a pergunta "este método é um repasse puro?" tem uma cauda
+longa de formas
 em que o TypeScript escreve trabalho próprio, e cada rodada revelou outra camada dela. As três
 rodadas do meio mostraram a segunda cara do problema: **a correção de uma rodada é a fonte dos
 achados da seguinte**, sempre por ser aplicada em um só dos caminhos que precisavam dela.
@@ -578,6 +579,21 @@ declaradores da sequência, e depois da palavra-chave, todas devolvendo `[]` cor
 também produz crédito falso, mas por outro caminho — essa forma gera nó **`ERROR`** e o `left` aponta
 para `Disposable`, não para `service`. Cai na limitação já declarada; o ponto legítimo é que a lista
 de limitações não menciona anotação de tipo.
+
+**A r25 devolveu ACCEPT, e fechou a regra.** O revisor reproduziu tudo, rodou sonda própria de 12
+cenários e foi ao ponto que mais importa: **restaurou o mutante** — `namedChildren(node)[0]` — e
+confirmou que os dois testes novos o matam **independentemente**, um voltando a creditar `svc` e o
+outro creditando `svc` e `other` de uma vez. A pergunta que rendeu os achados das quatro rodadas
+anteriores foi respondida na raiz: a gramática instalada declara **exatamente um filho de expressão**
+para `await_expression`, e comentário é o único filho nomeado extra que formas válidas produzem —
+não há mais camada escondida entre o `await` e o assignment. Chamada aguardada, assignment
+parentizado, sequência comum e `service = await make()` seguem fora, barrados pela guarda do kind ou
+pela checagem do token.
+
+Ele também **não contestou a classificação da anotação de tipo**, e reforçou com o argumento que
+faltava: as árvores de recuperação são instáveis — conforme a forma do tipo, `field('left')` aponta
+para partes diferentes da anotação, o assignment pode desaparecer, e um mesmo nó `ERROR` pode
+conter vários identificadores. Não há caminho estrutural geral sem depender da recuperação de erro.
 
 **Estado ao fim da regra:** 872 testes (2 skipped), typecheck em 0, self-scan em 0 issues. Validação
 fim-a-fim pela CLI sobre as fixtures do revisor, repetida após a r20 e de novo após a r21: os
