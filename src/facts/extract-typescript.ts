@@ -290,16 +290,37 @@ function toFunctionFact(
 }
 
 /**
- * Statements the body holds directly. A body that is an expression rather than
- * a block — the concise arrow — is the one statement it evaluates, and a
- * declaration with no body at all states nothing to count.
+ * Statements a body holds, seen through the wrappers that only group them. A
+ * label names a statement and a bare block scopes one, and neither changes what
+ * runs inside — so counting either as one would let any amount of work be
+ * written as the single statement a pure hand-off is allowed. Everything else
+ * counts as one, however much it nests: what a decision holds is the decision's,
+ * and the branch count is what says so.
+ */
+function statementsIn(node: AstNode): number {
+  const kind = kindOf(node);
+  if (kind === 'labeled_statement') {
+    const body = node.field('body');
+    return body ? statementsIn(body) : 1;
+  }
+  if (kind !== 'statement_block') return 1;
+
+  return namedChildren(node)
+    .filter((child) => kindOf(child) !== 'comment')
+    .reduce((total, child) => total + statementsIn(child), 0);
+}
+
+/**
+ * Statements the body holds. A body that is an expression rather than a block —
+ * the concise arrow — is the one statement it evaluates, and a declaration with
+ * no body at all states nothing to count.
  */
 function statementCountOf(node: AstNode): number {
   const body = node.field('body');
   if (!body) return 0;
   if (kindOf(body) !== 'statement_block') return 1;
 
-  return namedChildren(body).filter((child) => kindOf(child) !== 'comment').length;
+  return statementsIn(body);
 }
 
 interface Tables {

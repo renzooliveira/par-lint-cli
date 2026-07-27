@@ -64,6 +64,25 @@ describe('facts/extract-typescript functions', () => {
     expect(store.functions[0]).toMatchObject({ name: 'load', statementCount: 1 });
   });
 
+  // A label names a statement without changing what runs inside it, so counting
+  // the wrapper instead of its contents would let any amount of work be written
+  // as the one statement a pure hand-off is allowed.
+  it('counts through a label to the statements it names', async () => {
+    const store = await extract(
+      `function load(id: string) {\n  work: {\n    audit(id);\n    return find(id);\n  }\n}\n`,
+    );
+
+    expect(store.functions[0]).toMatchObject({ name: 'load', statementCount: 2 });
+  });
+
+  it('counts through a bare block to the statements it holds', async () => {
+    const store = await extract(
+      `function load(id: string) {\n  {\n    audit(id);\n    return find(id);\n  }\n}\n`,
+    );
+
+    expect(store.functions[0]).toMatchObject({ name: 'load', statementCount: 2 });
+  });
+
   // One statement is not one decision, so the statement count cannot stand in
   // for this: a try, a switch and a conditional expression each fit in a single
   // statement and each takes one path or another.
