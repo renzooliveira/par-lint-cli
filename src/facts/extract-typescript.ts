@@ -15,6 +15,12 @@ import {
   unwrap,
 } from './typescript/ast-node.js';
 import {
+  FIELD_KIND,
+  decoratorsOf,
+  initCallOf,
+  toClassFact,
+} from './typescript/class-facts.js';
+import {
   FUNCTION_KINDS,
   METHOD_KIND,
   bindingNamesOf,
@@ -33,7 +39,6 @@ import type {
   RefFact,
 } from './schema.js';
 
-const FIELD_KIND = 'public_field_definition';
 /** The node holding what a function is handed, as opposed to what it does. */
 const SIGNATURE_KIND = 'formal_parameters';
 
@@ -82,9 +87,6 @@ const SUBJECT_SOURCES = new Set([
   'await_expression',
 ]);
 
-/** The two ways an initializer names something that produced the value. */
-const INIT_CALL_KINDS = new Set(['call_expression', 'new_expression']);
-
 /**
  * Where each invoking node holds what it invokes. Constructing from a member
  * asks something of it exactly as calling it does, and the grammar names the
@@ -95,43 +97,6 @@ const CALLEE_FIELDS = new Map([
   ['call_expression', 'function'],
   ['new_expression', 'constructor'],
 ]);
-
-/**
- * Callee of what initialized the field. The operand of a call is its first named
- * child, the same shape a chain's subject follows, so a `new` and a plain call
- * are read the same way.
- */
-function initCallOf(node: AstNode): string | null {
-  const value = node.field('value');
-  if (!value) return null;
-
-  const init = unwrap(value);
-  if (!INIT_CALL_KINDS.has(kindOf(init))) return null;
-
-  return namedChildren(init)[0]?.text() ?? null;
-}
-
-/**
- * Names of the decorators on a declaration. A decorator applied with arguments
- * wraps its name in a call, so the name sits where a call's callee sits.
- */
-function decoratorsOf(node: AstNode): string[] {
-  const names: string[] = [];
-
-  for (const child of node.children()) {
-    if (kindOf(child) !== 'decorator') continue;
-
-    const applied = namedChildren(child)[0];
-    if (!applied) continue;
-
-    const name = kindOf(applied) === 'call_expression'
-      ? namedChildren(applied)[0]?.text()
-      : applied.text();
-    if (name) names.push(name);
-  }
-
-  return names;
-}
 
 interface Tables {
   functions: FunctionFact[];
@@ -368,21 +333,6 @@ function toRefFact(
     // from — the hops below it are the subject being reached, not the callee.
     isCall: invoked.has(rangeKey(node)),
     line: node.range().start.line + 1,
-  };
-}
-
-function toClassFact(node: AstNode, index: number, hint: string | null): ClassFact {
-  const members = node.field('body')?.children() ?? [];
-
-  return {
-    id: `c${index}`,
-    // A class the source holds in a binding is named after it, exactly as an
-    // anonymous function is, and the language agrees: `const C = class {}`
-    // leaves `C.name` as 'C'.
-    name: node.field('name')?.text() ?? hint ?? ANONYMOUS_FUNCTION,
-    line: node.range().start.line + 1,
-    methodCount: members.filter((member) => kindOf(member) === METHOD_KIND).length,
-    fieldCount: members.filter((member) => kindOf(member) === FIELD_KIND).length,
   };
 }
 
