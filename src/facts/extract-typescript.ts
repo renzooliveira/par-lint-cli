@@ -720,6 +720,18 @@ function recordCalls(node: AstNode, nodeKind: string, scope: Scope, state: State
   }
 }
 
+/**
+ * The reach this member states, unless an outer member has already folded it
+ * in. A chain is recorded from its outermost node, so every hop below that one
+ * is part of the subject being reached and not a reach of its own.
+ */
+function recordRef(node: AstNode, nodeKind: string, scope: Scope, state: State): void {
+  if (nodeKind !== MEMBER_KIND || state.consumed.has(rangeKey(node))) return;
+
+  const ref = toRefFact(node, scope.functionId, scope.enclosingClass, state.consumed, state.invoked);
+  if (ref) state.tables.refs.push(ref);
+}
+
 function walk(node: AstNode, scope: Scope, state: State): void {
   const { tables } = state;
   const nodeKind = kindOf(node);
@@ -802,10 +814,7 @@ function walk(node: AstNode, scope: Scope, state: State): void {
 
   recordCalls(node, nodeKind, scope, state);
 
-  if (nodeKind === MEMBER_KIND && !state.consumed.has(rangeKey(node))) {
-    const ref = toRefFact(node, scope.functionId, scope.enclosingClass, state.consumed, state.invoked);
-    if (ref) tables.refs.push(ref);
-  }
+  recordRef(node, nodeKind, scope, state);
 
   // A declarator lends its binding name to the anonymous function it holds, so
   // the arrow is named after the const rather than reported as anonymous.
