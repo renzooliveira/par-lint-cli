@@ -384,6 +384,15 @@ describe('facts/extract-typescript refs', () => {
     expect(store.refs).toMatchObject([{ prop: 'svc', terminal: 'getAll', isCall: false }]);
   });
 
+  // Construction asks something of the member as much as a call does, and the
+  // grammar names the callee differently there — reading only the call's field
+  // leaves `new this.Svc()` looking like a value the method read.
+  it('marks a member the source constructs from', async () => {
+    const store = await extract(`class Facade {\n  run() {\n    return new this.Svc();\n  }\n}\n`);
+
+    expect(store.refs).toMatchObject([{ root: 'this', prop: 'Svc', isCall: true }]);
+  });
+
   // `prop` names the first hop from the root, so where the chain ends is not
   // recoverable from it. A rule that treats a pipeline differently from a reach
   // through strangers has to be able to see that ending.

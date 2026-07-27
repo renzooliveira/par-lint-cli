@@ -76,6 +76,17 @@ const SUBJECT_SOURCES = new Set([
 /** The two ways an initializer names something that produced the value. */
 const INIT_CALL_KINDS = new Set(['call_expression', 'new_expression']);
 
+/**
+ * Where each invoking node holds what it invokes. Constructing from a member
+ * asks something of it exactly as calling it does, and the grammar names the
+ * two callees differently — reading only the call's field leaves
+ * `new this.Svc()` recorded as a value the method read.
+ */
+const CALLEE_FIELDS = new Map([
+  ['call_expression', 'function'],
+  ['new_expression', 'constructor'],
+]);
+
 /** The grammar types kind() as a union over the whole node vocabulary, not as a plain string. */
 function kindOf(node: AstNode): string {
   return String(node.kind());
@@ -399,8 +410,9 @@ function walk(node: AstNode, scope: Scope, state: State): void {
     });
   }
 
-  if (nodeKind === 'call_expression') {
-    const callee = node.field('function');
+  const calleeField = CALLEE_FIELDS.get(nodeKind);
+  if (calleeField) {
+    const callee = node.field(calleeField);
     if (callee) state.invoked.add(rangeKey(unwrap(callee)));
   }
 
