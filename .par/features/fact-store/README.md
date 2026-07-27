@@ -371,6 +371,57 @@ mas o store não tem como provar o receptor dinâmico, e contá-lo recriaria o f
 **Estado ao fim da regra:** 773 testes (2 skipped), self-scan em 0 issues, `fixtures/` em 28 achados
 e 16 testes no `.test.ts` da regra. Próxima da fila: `data-clumps`.
 
+#### 4ª regra migrada — `domain/data-clumps`
+
+A primeira regra que **não precisou de fato novo**: `store.params` já respondia tudo. A migração
+(`3a592d4`) trocou `RuleDefinition` por `FactRule` e moveu o registro para `ALL_FACT_RULES`,
+levando `integration.test.ts` de 145/3 para 144/4 — a soma 148 é o invariante. A régua desta regra é
+`--target src` (**3** achados: `adapters/ast-grep.ts:68`, `engine/runner.ts:28`,
+`engine/yaml-loader.ts:109`), porque `fixtures/` é cego para ela.
+
+**A rodada 10 devolveu REJECT com 2 MAJOR e 2 MINOR, e os quatro procediam.** `09a85f6` tirou o
+callback anônimo da contagem — duas arrows anônimas viravam `2 functions ((anonymous), (anonymous))`,
+que o regex antigo nunca produzia. `ea61ab9` matou a explosão quadrática: duas funções de 100
+parâmetros davam 4.851 achados, uma por janela. `ba0fd9e` deu força de mutação ao `.sort()`, que
+sobrevivia sem teste que escrevesse os parâmetros em ordens diferentes. `ed06f5c` removeu um guard
+que o laço de janelas já garantia.
+
+**A rodada 11 devolveu REJECT com 2 MAJOR, e o colapso da rodada 10 foi longe demais nos dois.**
+`2befce9`: agrupar por conjunto de tomadores e guardar só o combo mais largo perdia grupos
+**incomparáveis** — `alpha(a,b,c,m,w,x,y,z)` e `beta(a,b,c,n,w,x,y,z)` reportavam só `(w, x, y, z)`.
+Agora só cai o combo **contido** em outro. `0099fcf`: pular todo `kind === 'lambda'` também apagava
+a arrow que um `const` nomeia, que é função de domínio como outra qualquer; o skip passou a exigir
+`name === ANONYMOUS_FUNCTION`, constante extraída para o schema em `ef0b207` porque o literal vivia
+três vezes dentro do extrator e nada fora dele reconhecia o valor.
+
+**As rodadas 12-14 foram todas sobre a mesma pergunta: quem nomeia uma arrow.** A 12 mostrou que o
+`hint` morria um nível abaixo do declarador, então `((…) => …) as Handler` chegava anônimo —
+`aca4585` passou a propagá-lo pelos `TRANSPARENT_KINDS`, conjunto que o arquivo já enumerava. A 13
+mostrou que a enumeração estava incompleta: faltava `instantiation_expression` (`3977fed`). A 14 não
+achou comportamento novo errado — achou que o teste da 13 não protegia a **posição** do operando
+(trocar `'first'` por `'last'` deixava os 785 testes verdes e corrompia todo ref através de uma
+instantiation, fechado em `127f26d`) e que o comentário afirmava, falsamente, que todo wrapper é
+apagado na emissão: `(a + b) * c` mantém os parênteses. `8746bd5` devolveu ao comentário o critério
+verdadeiro — o wrapper deixa o **sujeito idêntico**, não desaparece.
+
+**Deixado fora por decisão explícita:** arrow nomeada por **campo de classe** e por **propriedade de
+objeto** continua anônima. Não é propagação de hint, são fontes de nome novas
+(`public_field_definition`, `pair`), com raio nas 7 regras que leem `FunctionFact.name`. Fica como
+item próprio da fila. Verificado que **não é regressão**: o regex pré-migração exigia `\w+` colado no
+`(`, então nenhuma dessas formas casava — o único caso que ele pegava era `const alpha = async (…)`,
+e por acidente, capturando a palavra `async` como nome da função.
+
+**A rodada 15 devolveu ACCEPT, sem MAJOR nem MINOR.** O revisor mutou `'first'`↔`'last'` nos seis
+wrappers: as quatro mutações com dois filhos nomeados morreram, e as duas sobreviventes
+(`parenthesized_expression`, `non_null_expression`) são equivalentes porque os dois lados designam o
+mesmo filho único. Seis mutações adicionais em `unwrap()` foram todas detectadas pela suíte, e a
+emissão real confirmou o comentário corrigido.
+
+**Estado ao fim da regra:** 786 testes (2 skipped), self-scan em 0 issues, `src/` em 3 achados pela
+régua da regra e **341 achados somando todas as regras — o mesmo número de antes da migração**, o que
+mede que mexer no extrator não moveu nenhuma das outras 6 regras que leem `FunctionFact.name`.
+Próxima da fila: `middle-man`.
+
 ### Fase 4 — DSL declarativa (4.5)
 
 - `select` / `where` / `group_by` / `having` sobre as tabelas
