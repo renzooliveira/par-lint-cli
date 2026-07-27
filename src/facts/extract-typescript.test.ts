@@ -355,6 +355,35 @@ describe('facts/extract-typescript refs', () => {
     ]);
   });
 
+  // Asking something of a member and reading a member are different acts, and a
+  // ref that does not say which it was leaves a rule to guess: handing the
+  // question on is delegation, reading a value to decide with is not.
+  it('says whether the access was invoked or only read', async () => {
+    const store = await extract(`class Facade {\n  run(order: Order) {\n    return this.svc.getAll() && order.status;\n  }\n}\n`);
+
+    expect(store.refs).toMatchObject([
+      { root: 'this', prop: 'svc', terminal: 'getAll', isCall: true },
+      { root: 'order', prop: 'status', isCall: false },
+    ]);
+  });
+
+  it('marks the call in a chain without marking what is read off its result', async () => {
+    const store = await extract(`function find(repo: Repo) {\n  return repo.query().name;\n}\n`);
+
+    expect(store.refs).toMatchObject([
+      { prop: 'name', isCall: false },
+      { prop: 'query', isCall: true },
+    ]);
+  });
+
+  // Passing a method somewhere is not calling it, and a rule that reads the
+  // flag as "the question was handed on" would be wrong about the callback.
+  it('does not mark a member handed over as an argument', async () => {
+    const store = await extract(`class Facade {\n  run() {\n    return schedule(this.svc.getAll);\n  }\n}\n`);
+
+    expect(store.refs).toMatchObject([{ prop: 'svc', terminal: 'getAll', isCall: false }]);
+  });
+
   // `prop` names the first hop from the root, so where the chain ends is not
   // recoverable from it. A rule that treats a pipeline differently from a reach
   // through strangers has to be able to see that ending.

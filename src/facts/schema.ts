@@ -100,6 +100,13 @@ export interface RefFact {
   terminal: string;
   /** Property hops from the root. A call resets it: a new call yields a new subject. */
   depth: number;
+  /**
+   * Whether the chain was invoked rather than only read. Asking something of a
+   * member hands the question over; reading a member brings a value back to
+   * decide with. A rule that cannot tell the two apart has to guess which one
+   * the source meant.
+   */
+  isCall: boolean;
   line: number;
 }
 

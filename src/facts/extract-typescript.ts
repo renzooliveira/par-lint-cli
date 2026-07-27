@@ -223,6 +223,12 @@ interface State {
   tables: Tables;
   /** Chain members already folded into a ref, keyed by source range. */
   consumed: Set<string>;
+  /**
+   * Members a call puts in callee position, keyed by source range. The walk
+   * meets the call before the member it holds, so the mark is left here for the
+   * member to read when its turn comes.
+   */
+  invoked: Set<string>;
 }
 
 function rangeKey(node: AstNode): string {
@@ -283,6 +289,7 @@ function toRefFact(
   functionId: string | null,
   classId: string | null,
   consumed: Set<string>,
+  invoked: Set<string>,
 ): RefFact | null {
   let current = node;
   let prop = '';
@@ -312,6 +319,9 @@ function toRefFact(
     prop,
     terminal,
     depth,
+    // The mark sits on the outermost member, which is the one the chain folds
+    // from — the hops below it are the subject being reached, not the callee.
+    isCall: invoked.has(rangeKey(node)),
     line: node.range().start.line + 1,
   };
 }
@@ -389,8 +399,13 @@ function walk(node: AstNode, scope: Scope, state: State): void {
     });
   }
 
+  if (nodeKind === 'call_expression') {
+    const callee = node.field('function');
+    if (callee) state.invoked.add(rangeKey(unwrap(callee)));
+  }
+
   if (nodeKind === MEMBER_KIND && !state.consumed.has(rangeKey(node))) {
-    const ref = toRefFact(node, scope.functionId, scope.enclosingClass, state.consumed);
+    const ref = toRefFact(node, scope.functionId, scope.enclosingClass, state.consumed, state.invoked);
     if (ref) tables.refs.push(ref);
   }
 
@@ -414,7 +429,7 @@ export async function extractTypescriptFacts(filePath: string, cwd: string): Pro
     walk(
       root,
       { owner: null, enclosingClass: null, hint: null, functionId: null },
-      { tables, consumed: new Set() },
+      { tables, consumed: new Set(), invoked: new Set() },
     );
   }
 
