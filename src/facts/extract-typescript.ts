@@ -456,6 +456,19 @@ interface State {
 }
 
 /**
+ * One node as the walk meets it: the node itself, the kind already read off it,
+ * where the walk stands, and what it is filling in. The four travel together
+ * through every record, and the kind rides along because the walk has read it
+ * once already and each record would otherwise read it again.
+ */
+interface Visit {
+  node: AstNode;
+  nodeKind: string;
+  scope: Scope;
+  state: State;
+}
+
+/**
  * Names a block declares for itself. Only what the block writes directly counts:
  * a declaration further in belongs to the block that holds it, which is where
  * the name is taken over and nowhere else.
@@ -661,7 +674,7 @@ function toClassFact(node: AstNode, index: number, hint: string | null): ClassFa
  * the names those bind, and the fact for the function itself. The id is handed
  * back for the children to carry.
  */
-function declareFunction(node: AstNode, nodeKind: string, scope: Scope, state: State): string | null {
+function declareFunction({ node, nodeKind, scope, state }: Visit): string | null {
   const baseKind = FUNCTION_KINDS.get(nodeKind);
   if (!baseKind) return null;
 
@@ -707,7 +720,7 @@ function declareFunction(node: AstNode, nodeKind: string, scope: Scope, state: S
  * written into the scope from in here, so what the children inherit is settled
  * in a single place.
  */
-function declareClass(node: AstNode, nodeKind: string, scope: Scope, state: State): string | null {
+function declareClass({ node, nodeKind, scope, state }: Visit): string | null {
   if (!isClass(node, nodeKind)) return null;
 
   const classFact = toClassFact(node, state.tables.classes.length, scope.hint);
@@ -717,7 +730,7 @@ function declareClass(node: AstNode, nodeKind: string, scope: Scope, state: Stat
 }
 
 /** The field a class body writes, recorded against the class that declares it. */
-function recordField(node: AstNode, nodeKind: string, scope: Scope, state: State): void {
+function recordField({ node, nodeKind, scope, state }: Visit): void {
   if (nodeKind !== FIELD_KIND || !scope.owner) return;
 
   state.tables.fields.push({
@@ -735,7 +748,7 @@ function recordField(node: AstNode, nodeKind: string, scope: Scope, state: State
  * it. A decision written in a signature settles what the caller left out before
  * the body runs, so it is not one the body took.
  */
-function recordBranch(node: AstNode, nodeKind: string, scope: Scope, state: State): void {
+function recordBranch({ node, nodeKind, scope, state }: Visit): void {
   if (!scope.functionId || scope.inSignature || !isBranch(node, nodeKind)) return;
 
   state.branches.set(scope.functionId, (state.branches.get(scope.functionId) ?? 0) + 1);
@@ -746,7 +759,7 @@ function recordBranch(node: AstNode, nodeKind: string, scope: Scope, state: Stat
  * decision may never happen, and a name a local has taken over is not the
  * parameter any more — neither states where the member came from.
  */
-function recordStoredParameter(node: AstNode, nodeKind: string, scope: Scope, state: State): void {
+function recordStoredParameter({ node, nodeKind, scope, state }: Visit): void {
   if (nodeKind !== 'assignment_expression' || !scope.functionId || scope.decided) return;
 
   const stored = storedParameter(node);
@@ -762,7 +775,7 @@ function recordStoredParameter(node: AstNode, nodeKind: string, scope: Scope, st
  * member can read the mark when the walk reaches it, and a call to a plain name
  * is counted as work the body does rather than hands on.
  */
-function recordCalls(node: AstNode, nodeKind: string, scope: Scope, state: State): void {
+function recordCalls({ node, nodeKind, scope, state }: Visit): void {
   const calleeField = CALLEE_FIELDS.get(nodeKind);
   if (!calleeField) return;
 
@@ -785,7 +798,7 @@ function recordCalls(node: AstNode, nodeKind: string, scope: Scope, state: State
  * in. A chain is recorded from its outermost node, so every hop below that one
  * is part of the subject being reached and not a reach of its own.
  */
-function recordRef(node: AstNode, nodeKind: string, scope: Scope, state: State): void {
+function recordRef({ node, nodeKind, scope, state }: Visit): void {
   if (nodeKind !== MEMBER_KIND || state.consumed.has(rangeKey(node))) return;
 
   const ref = toRefFact(node, scope.functionId, scope.enclosingClass, state.consumed, state.invoked);
@@ -798,9 +811,7 @@ function recordRef(node: AstNode, nodeKind: string, scope: Scope, state: State):
  * node has just declared.
  */
 function scopeForChildren(
-  node: AstNode,
-  nodeKind: string,
-  scope: Scope,
+  { node, nodeKind, scope }: Visit,
   functionId: string | null,
   classId: string | null,
 ): Scope {
@@ -851,17 +862,17 @@ function scopeForChildren(
  * callee the member below will ask about.
  */
 function walk(node: AstNode, scope: Scope, state: State): void {
-  const nodeKind = kindOf(node);
+  const visit: Visit = { node, nodeKind: kindOf(node), scope, state };
 
-  const functionId = declareFunction(node, nodeKind, scope, state);
-  const classId = declareClass(node, nodeKind, scope, state);
-  recordField(node, nodeKind, scope, state);
-  recordBranch(node, nodeKind, scope, state);
-  recordStoredParameter(node, nodeKind, scope, state);
-  recordCalls(node, nodeKind, scope, state);
-  recordRef(node, nodeKind, scope, state);
+  const functionId = declareFunction(visit);
+  const classId = declareClass(visit);
+  recordField(visit);
+  recordBranch(visit);
+  recordStoredParameter(visit);
+  recordCalls(visit);
+  recordRef(visit);
 
-  const next = scopeForChildren(node, nodeKind, scope, functionId, classId);
+  const next = scopeForChildren(visit, functionId, classId);
 
   for (const child of node.children()) {
     walk(child, next, state);
