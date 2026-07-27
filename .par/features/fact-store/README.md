@@ -426,8 +426,8 @@ Próxima da fila: `middle-man`.
 
 Era uma `RuleDefinition` com dois regexes: um reconhecia método pela assinatura em UMA linha, o outro
 reconhecia delegação por `return this.x.y(`. Virou `FactRule` lendo `functions` + `refs` + `params` +
-`fields`. Foi **a migração mais cara da fase até aqui — quatro REJECTs seguidos (r16 a r19)** — e a
-razão é a mesma nas quatro: a pergunta "este método é um repasse puro?" tem uma cauda longa de formas
+`fields`. Foi **a migração mais cara da fase até aqui — cinco REJECTs seguidos (r16 a r20)** — e a
+razão é a mesma nas cinco: a pergunta "este método é um repasse puro?" tem uma cauda longa de formas
 em que o TypeScript escreve trabalho próprio, e cada rodada revelou outra camada dela.
 
 **A r16 devolveu REJECT com 4 MAJOR**, todos procedentes, fechados em `81b28e5` e `f58b54c`. **A r17
@@ -466,15 +466,40 @@ value…"). O mesmo padrão apareceu de novo durante a medição: `fp/redundant-
 `(d) => kindOf(d) === 'variable_declarator'`, que não é. As duas são exatamente o tipo de regra que a
 fase 4 existe para substituir — ficam como item de fila, não como correção desta rodada.
 
-**Estado ao fim da regra:** 846 testes (2 skipped), typecheck em 0, self-scan em 0 issues. Validação
-fim-a-fim pela CLI sobre as fixtures do revisor: os **5 falsos positivos sumiram** e os **2 falsos
-negativos voltaram a ser detectados**.
+**A r20 devolveu REJECT com 5 MAJOR + 4 MINOR — os nove procedem**, e o padrão dos MAJOR é o mesmo:
+cada um é uma correção da r19 aplicada em UM dos caminhos que precisava dela.
 
-**Dívida declarada, e ela cresceu:** a régua completa de `src/` está em **355** contra o baseline
-**341** de `f58b54c` — **+14**, todos abaixo de `error` (o self-scan bloqueante segue em 0). O
-`walk` foi de 95 para **118 linhas** e `extract-typescript.ts` de 562 para **720**, com `arch/god-file`
-acusando tanto as 721 linhas quanto as 24 funções. Refatorar o `walk` exige mandato próprio e já foi
-adiado duas rodadas; é a primeira coisa da fila antes da 6ª regra.
+| # | Achado | Como foi fechado | Commit |
+|---|---|---|---|
+| 1 | `ownCallCount` contava a assinatura, embora o schema prometa "calls the body makes" | a guarda `!inSignature` que o `branchCount` já aplicava na linha ao lado | `0579061` |
+| 2 | parâmetro defaultado ainda era afirmado por assignment explícito do corpo | parâmetro com default não entra em `bound`, e o pós-processamento pula o que não acha | `ec7dfad` |
+| 3 | o conjunto de shadowing vazava através de fronteira de função | zera ao abrir função, como `decided` e `inSignature` já faziam | `b739505` |
+| 4 | `namesDeclaredIn` registrava a string `"{ service }"`, e não via função/classe declarada | os nomes vêm do pattern; declarações que se nomeiam entram no conjunto | `6ff047e` |
+| 5 | `try/finally` escondia N statements atrás de um | a contagem atravessa o `try` e o `finally` | `c3d25df` |
+| 6-9 | quatro mutantes sobreviveram à suíte completa | um teste para cada, e cada um morre sem sua guarda | `92c45c1` |
+
+O achado 1 é o mais instrutivo da rodada: **a sexta condição, criada na r19 para matar falso positivo,
+criou um falso negativo por conta própria** — `a(x = prepare())` marcava trabalho que o corpo não faz,
+e o repasse passava a se esconder atrás dele. Fatos que medem regiões diferentes da mesma função
+(`branchCount` no corpo, `ownCallCount` na função inteira) não compõem.
+
+**Onde o revisor apontou certo e prescreveu demais:** ele pediu que a contagem atravessasse
+`try/catch` e `try/finally`. Atravessar o `catch` foi tentado e **quebrou um teste da r18** — e o teste
+estava certo: o comentário de `statementsIn` declara que *"what a decision holds is the decision's"*, e
+`catch_clause` é decisão. Atravessar só `try` e `finally` mantém `try/catch` lendo como `if/else` lê —
+um statement, uma decisão. A correção que valeu foi a que a política existente sustentava, não a
+prescrita.
+
+**Estado ao fim da regra:** 860 testes (2 skipped), typecheck em 0, self-scan em 0 issues. Validação
+fim-a-fim pela CLI sobre as fixtures do revisor, repetida após a r20: os **5 falsos positivos seguem
+sumidos** e os **2 falsos negativos seguem detectados**.
+
+**Dívida declarada, e ela cresceu de novo:** a régua completa de `src/` está em **356** contra o
+baseline **341** de `f58b54c` — **+15**, todos abaixo de `error` (o self-scan bloqueante segue em 0).
+O `walk` foi de 95 para **118 linhas** e `extract-typescript.ts` de 562 para **mais de 720**, com
+`arch/god-file` acusando tanto as linhas quanto a contagem de funções — que subiu de novo nesta
+rodada, com `patternNames`. Refatorar o `walk` exige mandato próprio e já foi adiado **três** rodadas;
+é a primeira coisa da fila antes da 6ª regra.
 
 **Medição — o método importa:** só vale clone git real + `--no-cache`. `git archive` perde o `.git` e
 medir com cache reaproveita resultado velho; foi assim que a r18 produziu um número que não reproduzia.
