@@ -54,6 +54,15 @@ export interface FunctionFact {
    * decides something.
    */
   branchCount: number;
+  /**
+   * Calls the body makes on its own, rather than through something it reached.
+   * A reach through a member is recorded as a ref and can be read there; a call
+   * to a plain name leaves no ref at all, so without this a body doing its own
+   * work inside the arguments of a hand-off — `svc.create(validate(input))` —
+   * counts one statement, no decision and one ref, and reads as a pure
+   * hand-off. Zero means whatever the body does, it does not do it itself.
+   */
+  ownCallCount: number;
 }
 
 export interface ParamFact {

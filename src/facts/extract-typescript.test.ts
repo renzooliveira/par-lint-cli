@@ -141,6 +141,44 @@ describe('facts/extract-typescript functions', () => {
     ]);
   });
 
+  // A reach through a member leaves a ref to read; a call to a plain name leaves
+  // nothing at all. Without counting it, work done inside the arguments of a
+  // hand-off is invisible to every fact the rule reads.
+  it('counts a call the body makes on its own', async () => {
+    const store = await extract(
+      `class A {\n  create(input: I) {\n    return this.svc.create(validate(input));\n  }\n}\n`,
+    );
+
+    expect(store.functions[0]).toMatchObject({ name: 'create', ownCallCount: 1 });
+  });
+
+  it('leaves a body that only reaches through a member with no calls of its own', async () => {
+    const store = await extract(`class A {\n  getAll() {\n    return this.svc.getAll();\n  }\n}\n`);
+
+    expect(store.functions[0]).toMatchObject({ name: 'getAll', ownCallCount: 0 });
+  });
+
+  // Building something is work the body does, however short it reads.
+  it('counts constructing a value as a call of the body own', async () => {
+    const store = await extract(
+      `class A {\n  wrap(input: I) {\n    return this.svc.send(new Envelope(input));\n  }\n}\n`,
+    );
+
+    expect(store.functions[0]).toMatchObject({ name: 'wrap', ownCallCount: 1 });
+  });
+
+  // A closure runs on its own behalf, exactly as it does for decisions.
+  it('charges a call inside a closure to the closure', async () => {
+    const store = await extract(
+      `class A {\n  all(items: I[]) {\n    return this.svc.map(items, (i) => transform(i));\n  }\n}\n`,
+    );
+
+    expect(store.functions).toMatchObject([
+      { name: 'all', ownCallCount: 0 },
+      { name: '(anonymous)', ownCallCount: 1 },
+    ]);
+  });
+
   // A closure decides on its own behalf. Charging its branches to the method
   // that declares it would make a method holding a callback look like it
   // decides something it never does.

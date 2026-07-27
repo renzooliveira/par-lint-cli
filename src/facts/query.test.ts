@@ -6,8 +6,8 @@ const STORE: FactStore = {
   file: 'order.service.ts',
   content_hash: 'ffffffffffffffff',
   functions: [
-    { id: 'f0', name: 'total', owner: 'c0', parentId: null, kind: 'method', line: 4, endLine: 8, paramCount: 1, lineCount: 5, statementCount: 2, branchCount: 0 },
-    { id: 'f1', name: 'clear', owner: 'c0', parentId: null, kind: 'method', line: 10, endLine: 11, paramCount: 0, lineCount: 2, statementCount: 1, branchCount: 0 },
+    { id: 'f0', name: 'total', owner: 'c0', parentId: null, kind: 'method', line: 4, endLine: 8, paramCount: 1, lineCount: 5, statementCount: 2, branchCount: 0, ownCallCount: 0 },
+    { id: 'f1', name: 'clear', owner: 'c0', parentId: null, kind: 'method', line: 10, endLine: 11, paramCount: 0, lineCount: 2, statementCount: 1, branchCount: 0, ownCallCount: 0 },
   ],
   params: [
     { functionId: 'f0', name: 'order', typeText: 'Order', isPrimitive: false, position: 0, assignedTo: [] },
@@ -52,8 +52,8 @@ describe('facts/query byClass', () => {
     const store: FactStore = {
       ...STORE,
       functions: [
-        { id: 'f0', name: 'sell', owner: 'c0', parentId: null, kind: 'method', line: 2, endLine: 2, paramCount: 0, lineCount: 1, statementCount: 1, branchCount: 0 },
-        { id: 'f1', name: 'help', owner: 'c1', parentId: null, kind: 'method', line: 6, endLine: 6, paramCount: 0, lineCount: 1, statementCount: 1, branchCount: 0 },
+        { id: 'f0', name: 'sell', owner: 'c0', parentId: null, kind: 'method', line: 2, endLine: 2, paramCount: 0, lineCount: 1, statementCount: 1, branchCount: 0, ownCallCount: 0 },
+        { id: 'f1', name: 'help', owner: 'c1', parentId: null, kind: 'method', line: 6, endLine: 6, paramCount: 0, lineCount: 1, statementCount: 1, branchCount: 0, ownCallCount: 0 },
       ],
       classes: [
         { id: 'c0', name: 'Service', line: 1, methodCount: 1, fieldCount: 0 },

@@ -343,6 +343,22 @@ describe('domain/middle-man', () => {
     expect(abstentions).toHaveLength(1);
   });
 
+  // Work written inside the arguments of the hand-off is still work: the method
+  // shapes the question before passing it on, so the collaborator is not being
+  // asked what the caller asked. It leaves no ref, so only the call count sees it.
+  it('does not count a method that does its own work inside the hand-off', async () => {
+    const { findings } = await evaluateSource([
+      'class OrderFacade {',
+      '  constructor(private svc: OrderService) {}',
+      '  getAll() { return this.svc.getAll(validate()); }',
+      '  getById(id: string) { return this.svc.getById(normalize(id)); }',
+      '  create(data: CreateOrderDto) { return this.svc.create(new Order(data)); }',
+      '}',
+    ].join('\n'));
+
+    expect(findings).toHaveLength(0);
+  });
+
   // The name in the assignment is not always the parameter: a local declaration
   // of the same name takes over, and what the member receives is then something
   // the class built.

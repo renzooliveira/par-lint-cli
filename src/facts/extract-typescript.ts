@@ -303,6 +303,7 @@ function toFunctionFact(
     // Filled once the whole body has been walked; the fact is about what the
     // body holds, and none of it has been read yet at this point.
     branchCount: 0,
+    ownCallCount: 0,
   };
 }
 
@@ -406,6 +407,8 @@ interface State {
    * decisions instead of charging them to the method that declares it.
    */
   branches: Map<string, number>;
+  /** Calls to a plain name counted per function, attributed as the branches are. */
+  ownCalls: Map<string, number>;
   /** Parameter each name in a function binds to, keyed `functionId:name`. */
   bound: Map<string, ParamFact>;
 }
@@ -634,7 +637,16 @@ function walk(node: AstNode, scope: Scope, state: State): void {
   const calleeField = CALLEE_FIELDS.get(nodeKind);
   if (calleeField) {
     const callee = node.field(calleeField);
-    if (callee) state.invoked.add(rangeKey(unwrap(callee)));
+    if (callee) {
+      const target = unwrap(callee);
+      state.invoked.add(rangeKey(target));
+      // A call through a member is the reach the refs already record. A call to
+      // a plain name records nothing anywhere else, and it is the body doing
+      // something itself rather than handing the question on.
+      if (scope.functionId && kindOf(target) !== MEMBER_KIND) {
+        state.ownCalls.set(scope.functionId, (state.ownCalls.get(scope.functionId) ?? 0) + 1);
+      }
+    }
   }
 
   if (nodeKind === MEMBER_KIND && !state.consumed.has(rangeKey(node))) {
@@ -660,6 +672,7 @@ export async function extractTypescriptFacts(filePath: string, cwd: string): Pro
 
   const stored = new Map<string, Map<string, string[]>>();
   const branches = new Map<string, number>();
+  const ownCalls = new Map<string, number>();
   const bound = new Map<string, ParamFact>();
 
   if (root) {
@@ -674,7 +687,7 @@ export async function extractTypescriptFacts(filePath: string, cwd: string): Pro
         inSignature: false,
         shadowed: new Set(),
       },
-      { tables, consumed: new Set(), invoked: new Set(), stored, branches, bound },
+      { tables, consumed: new Set(), invoked: new Set(), stored, branches, ownCalls, bound },
     );
 
     // One parameter may fill several members: taken apart it hands in one per
@@ -692,6 +705,7 @@ export async function extractTypescriptFacts(filePath: string, cwd: string): Pro
 
     for (const fn of tables.functions) {
       fn.branchCount = branches.get(fn.id) ?? 0;
+      fn.ownCallCount = ownCalls.get(fn.id) ?? 0;
     }
   }
 

@@ -34,6 +34,14 @@ const PASS_THROUGH_STATEMENTS = 1;
 const PASS_THROUGH_BRANCHES = 0;
 
 /**
+ * Calls a pass-through body makes on its own: none. Work written inside the
+ * arguments of the hand-off shapes the question before it is passed on, so the
+ * collaborator is not being asked what the caller asked — and a call to a plain
+ * name leaves no ref, so nothing else here can see it.
+ */
+const PASS_THROUGH_OWN_CALLS = 0;
+
+/**
  * A field the class filled by calling something. The call may have fetched a
  * collaborator or built state of the class's own, and the facts hold the callee
  * as opaque text — so which one it is cannot be read, only guessed at by name.
@@ -42,17 +50,20 @@ const FIELD_FROM_CALL = 'field_initialized_by_call';
 
 /**
  * The member a method hands its whole question to, or null when the method does
- * anything else. Five conditions, and dropping any one of them lets something
+ * anything else. Six conditions, and dropping any one of them lets something
  * else through: the body has to be the one statement, or the method did
  * something on the way; it has to take no decision, or the method answered
- * something of its own — one statement is not one decision; the reach has to be
- * the only one the method makes, or the method went somewhere else too; it has
- * to be a call, or the method read a value to decide with rather than passing
- * the question on; and it has to stop at the member, or the method walked past it.
+ * something of its own — one statement is not one decision; it has to call
+ * nothing itself, or the method shaped the question before passing it on, which
+ * no ref records; the reach has to be the only one the method makes, or the
+ * method went somewhere else too; it has to be a call, or the method read a
+ * value to decide with rather than passing the question on; and it has to stop
+ * at the member, or the method walked past it.
  */
 function passThroughMember(query: FactQuery, fn: FunctionFact): string | null {
   if (fn.statementCount !== PASS_THROUGH_STATEMENTS) return null;
   if (fn.branchCount !== PASS_THROUGH_BRANCHES) return null;
+  if (fn.ownCallCount !== PASS_THROUGH_OWN_CALLS) return null;
 
   const refs = query.byFunction(fn.id)?.refs ?? [];
   const only = refs[0];
