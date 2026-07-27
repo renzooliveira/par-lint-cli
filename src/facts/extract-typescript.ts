@@ -670,6 +670,17 @@ function recordField(node: AstNode, nodeKind: string, scope: Scope, state: State
   });
 }
 
+/**
+ * The decision taken at this node, counted for the function whose body takes
+ * it. A decision written in a signature settles what the caller left out before
+ * the body runs, so it is not one the body took.
+ */
+function recordBranch(node: AstNode, nodeKind: string, scope: Scope, state: State): void {
+  if (!scope.functionId || scope.inSignature || !isBranch(node, nodeKind)) return;
+
+  state.branches.set(scope.functionId, (state.branches.get(scope.functionId) ?? 0) + 1);
+}
+
 function walk(node: AstNode, scope: Scope, state: State): void {
   const { tables } = state;
   const nodeKind = kindOf(node);
@@ -746,9 +757,7 @@ function walk(node: AstNode, scope: Scope, state: State): void {
 
   recordField(node, nodeKind, scope, state);
 
-  if (scope.functionId && !scope.inSignature && isBranch(node, nodeKind)) {
-    state.branches.set(scope.functionId, (state.branches.get(scope.functionId) ?? 0) + 1);
-  }
+  recordBranch(node, nodeKind, scope, state);
 
   if (nodeKind === 'assignment_expression' && scope.functionId && !scope.decided) {
     const stored = storedParameter(node);
