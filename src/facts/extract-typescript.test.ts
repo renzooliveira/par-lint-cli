@@ -380,6 +380,25 @@ describe('facts/extract-typescript params', () => {
     expect(store.params).toMatchObject([{ name: 'service', assignedTo: [] }]);
   });
 
+  // A default means the caller may have handed nothing, so the member may hold
+  // what the signature built rather than a collaborator from outside. That is
+  // what `??=` states too, and it is left unrecorded for the same reason.
+  it('leaves a property parameter that falls back to a default unassigned', async () => {
+    const store = await extract(`class A {\n  constructor(private svc: S = buildDefault()) {}\n}\n`);
+
+    expect(store.params).toMatchObject([{ name: 'svc', assignedTo: [] }]);
+  });
+
+  // The doubt is the defaulted binding's alone: the names beside it in the same
+  // pattern are still handed in, and dropping them would cost real collaborators.
+  it('keeps the names beside a defaulted binding in the same pattern', async () => {
+    const store = await extract(
+      `class A {\n  private a: S;\n  private b: S;\n  constructor({ injected = fallback, other }: Deps) {\n    this.a = injected;\n    this.b = other;\n  }\n}\n`,
+    );
+
+    expect(store.params).toMatchObject([{ assignedTo: ['b'] }]);
+  });
+
   // A default is a value the signature reaches for, not a name it binds. Reading
   // it as one lets an assignment that mentions the fallback be credited to the
   // parameter, inventing an outside origin for something built right here.

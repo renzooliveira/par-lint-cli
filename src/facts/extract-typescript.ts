@@ -196,8 +196,13 @@ function toParamFact(node: AstNode, functionId: string, position: number): Param
     isPrimitive: typeText !== null && PRIMITIVE_TYPES.has(typeText),
     position,
     // A parameter the signature declares as a member is stored under its own
-    // name, with no assignment to read anywhere in the body.
-    assignedTo: node.children().some((child) => PROPERTY_MODIFIERS.has(kindOf(child))) ? [name] : [],
+    // name, with no assignment to read anywhere in the body — unless it falls
+    // back to a default, which leaves open whether the member holds what the
+    // caller handed in or what the signature built when they handed nothing.
+    assignedTo:
+      !node.field('value') && node.children().some((child) => PROPERTY_MODIFIERS.has(kindOf(child)))
+        ? [name]
+        : [],
   };
 }
 
@@ -206,9 +211,9 @@ function toParamFact(node: AstNode, functionId: string, position: number): Param
  * signature that takes its collaborators apart introduces the names inside the
  * pattern instead — and those are what the body's assignments mention. The key
  * of a renamed property is not one of them: it names the field read, not the
- * binding bound. Neither is what a default falls back to: that is a value the
- * signature reaches for, and reading it as a binding would credit the parameter
- * for whatever the body does with it.
+ * binding bound. A binding that falls back to a default is not one either: what
+ * it holds may be the value the signature reached for rather than anything the
+ * caller handed in, and the names beside it in the pattern are unaffected.
  */
 function bindingNamesOf(node: AstNode): string[] {
   const pattern = node.field('pattern');
@@ -217,9 +222,9 @@ function bindingNamesOf(node: AstNode): string[] {
 
   const names: string[] = [];
   const collect = (current: AstNode): void => {
+    if (DEFAULTED_PATTERNS.has(kindOf(current))) return;
     if (BINDING_NAME_KINDS.has(kindOf(current))) names.push(current.text());
-    const bound = DEFAULTED_PATTERNS.has(kindOf(current)) ? [current.field('left')] : current.children();
-    for (const child of bound) if (child) collect(child);
+    for (const child of current.children()) collect(child);
   };
   collect(pattern);
 
