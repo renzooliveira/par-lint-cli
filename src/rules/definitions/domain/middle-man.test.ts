@@ -304,6 +304,99 @@ describe('domain/middle-man', () => {
     expect(findings[0]!.message).toContain('(anonymous)');
   });
 
+  // One collaborator may be kept under two names. Recording only the last of
+  // them loses the first, and the methods reaching through it read as the
+  // class's own state.
+  it('counts a collaborator the constructor keeps under two members', async () => {
+    const { findings } = await evaluateSource([
+      'class OrderFacade {',
+      '  private reader: OrderService;',
+      '  private writer: OrderService;',
+      '  constructor(service: OrderService) { this.reader = service; this.writer = service; }',
+      '  getAll() { return this.reader.getAll(); }',
+      '  getById(id: string) { return this.reader.getById(id); }',
+      '  create(data: CreateOrderDto) { return this.writer.create(data); }',
+      '}',
+    ].join('\n'));
+
+    expect(findings).toHaveLength(1);
+    expect(findings[0]!.message).toContain('3/3');
+  });
+
+  // The constructor may or may not keep what it was handed. Reading the
+  // assignment as unconditional states as fact something the source leaves
+  // open, and the member may well be what the class built for itself.
+  it('abstains when the constructor only sometimes keeps what it was handed', async () => {
+    const { findings, abstentions } = await evaluateSource([
+      'class OrderFacade {',
+      '  private svc = buildDefault();',
+      '  constructor(service: OrderService, useInjected: boolean) {',
+      '    if (useInjected) this.svc = service;',
+      '  }',
+      '  getAll() { return this.svc.getAll(); }',
+      '  getById(id: string) { return this.svc.getById(id); }',
+      '  create(data: CreateOrderDto) { return this.svc.create(data); }',
+      '}',
+    ].join('\n'));
+
+    expect(findings).toHaveLength(0);
+    expect(abstentions).toHaveLength(1);
+  });
+
+  // The name in the assignment is not always the parameter: a local declaration
+  // of the same name takes over, and what the member receives is then something
+  // the class built.
+  it('does not count a member filled by a local that shadows the parameter', async () => {
+    const { findings } = await evaluateSource([
+      'class OrderFacade {',
+      '  private svc: OrderService;',
+      '  constructor(service: OrderService) {',
+      '    const service = buildOwn();',
+      '    this.svc = service;',
+      '  }',
+      '  getAll() { return this.svc.getAll(); }',
+      '  getById(id: string) { return this.svc.getById(id); }',
+      '  create(data: CreateOrderDto) { return this.svc.create(data); }',
+      '}',
+    ].join('\n'));
+
+    expect(findings).toHaveLength(0);
+  });
+
+  // Taking the collaborators apart in the signature is the same injection
+  // written differently, and the parameter's text — `{ svc }` — is not the name
+  // the assignment mentions.
+  it('counts a collaborator the constructor takes apart in the signature', async () => {
+    const { findings } = await evaluateSource([
+      'class OrderFacade {',
+      '  private svc: OrderService;',
+      '  constructor({ svc }: Deps) { this.svc = svc; }',
+      '  getAll() { return this.svc.getAll(); }',
+      '  getById(id: string) { return this.svc.getById(id); }',
+      '  create(data: CreateOrderDto) { return this.svc.create(data); }',
+      '}',
+    ].join('\n'));
+
+    expect(findings).toHaveLength(1);
+    expect(findings[0]!.message).toContain('3/3');
+  });
+
+  // A body that states nothing hands nothing on. The call sits in a default
+  // value, which the method never runs on its own behalf, so counting it as a
+  // pass-through would report a class whose methods do nothing at all.
+  it('does not count a method whose body is empty', async () => {
+    const { findings } = await evaluateSource([
+      'class OrderFacade {',
+      '  constructor(private svc: OrderService) {}',
+      '  getAll(value = this.svc.getAll()) {}',
+      '  getById(value = this.svc.getById()) {}',
+      '  create(value = this.svc.create()) {}',
+      '}',
+    ].join('\n'));
+
+    expect(findings).toHaveLength(0);
+  });
+
   it('leaves a class sitting exactly on the threshold alone', async () => {
     const { findings } = await evaluateSource([
       'class OrderFacade {',
