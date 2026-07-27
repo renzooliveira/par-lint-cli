@@ -215,6 +215,53 @@ describe('domain/middle-man', () => {
     expect(findings).toHaveLength(0);
   });
 
+  // Which members the proportion is taken over decides every verdict, so the
+  // population is fixed here rather than left to whatever the extractor does.
+  it('counts a static method among the methods of the class', async () => {
+    const { findings } = await evaluateSource([
+      'class OrderFacade {',
+      '  constructor(private svc: OrderService) {}',
+      '  getAll() { return this.svc.getAll(); }',
+      '  getById(id: string) { return this.svc.getById(id); }',
+      '  create(data: CreateOrderDto) { return this.svc.create(data); }',
+      '  static describe() { return label(); }',
+      '}',
+    ].join('\n'));
+
+    // 3 of 4 is 0.75: the static method is in the denominator, or this reports.
+    expect(findings).toHaveLength(0);
+  });
+
+  it('leaves an accessor out of the methods of the class', async () => {
+    const { findings } = await evaluateSource([
+      'class OrderFacade {',
+      '  constructor(private svc: OrderService) {}',
+      '  get label() { return this.svc.label; }',
+      '  getAll() { return this.svc.getAll(); }',
+      '  getById(id: string) { return this.svc.getById(id); }',
+      '  create(data: CreateOrderDto) { return this.svc.create(data); }',
+      '}',
+    ].join('\n'));
+
+    // The accessor is the class's own shape: 3 of 3, not 3 of 4.
+    expect(findings).toHaveLength(1);
+    expect(findings[0]!.message).toContain('3/3');
+  });
+
+  it('names a class the source declares without a name as anonymous', async () => {
+    const { findings } = await evaluateSource([
+      'export const OrderFacade = class {',
+      '  constructor(private svc: OrderService) {}',
+      '  getAll() { return this.svc.getAll(); }',
+      '  getById(id: string) { return this.svc.getById(id); }',
+      '  create(data: CreateOrderDto) { return this.svc.create(data); }',
+      '};',
+    ].join('\n'));
+
+    expect(findings).toHaveLength(1);
+    expect(findings[0]!.message).toContain('(anonymous)');
+  });
+
   it('leaves a class sitting exactly on the threshold alone', async () => {
     const { findings } = await evaluateSource([
       'class OrderFacade {',
