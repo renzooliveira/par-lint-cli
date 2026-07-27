@@ -700,6 +700,17 @@ só mudou de arquivo — `prefer-readonly-parameter` segue em 26, `function-too-
   o que significa que a régua histórica subconta arquivos grandes. Mesma família de
   `typescript/function-too-many-params` e `fp/redundant-lambda`; item de fila da fase 4.
 
+**Review externa — ACCEPT, e uma lacuna que sobra.** Nenhum defeito bloqueante em `aa9206a..43cd789`.
+A equivalência foi provada de forma mais forte que o `fixtures/`: as **63 declarações de topo** do
+arquivo original correspondem às 63 atuais sem alteração textual depois de normalizar o modificador
+`export`, e os **124 comentários** formam um multiconjunto idêntico. A medição pareada do bundle de
+produção deu diferença mediana de **+0,21%**, com 20 de 40 pares positivos e intervalo interquartil
+cruzando zero — sem regressão de `extract_ms`, que é critério de rejeição declarado nos riscos.
+**O que não passou:** um ciclo artificial criado por re-export, comportamentalmente equivalente,
+sobreviveu a typecheck, build, 872 testes e self-scan. A pilha entregue foi verificada acíclica por
+leitura, mas **nada no projeto impede uma regressão reintroduzir ciclo** — a aciclicidade das camadas
+depende hoje de revisão estrutural humana. Item de fila da fase 5, que já é a dona do assunto.
+
 ### Fase 4 — DSL declarativa (4.5)
 
 - `select` / `where` / `group_by` / `having` sobre as tabelas
@@ -714,6 +725,9 @@ versão regex.
 - `kind: value | type` distinguido na extração
 - Destrava `arch/layer-violation` e detecção de dependência circular transitiva por consulta
   recursiva sobre o grafo
+- Fecha a lacuna aberta pela divisão em camadas: hoje um ciclo criado por re-export atravessa
+  typecheck, build, suíte e self-scan sem ser detectado, então a aciclicidade de
+  `facts/typescript/` não tem guarda automatizada
 
 **DoD:** dependência circular detectada em fixture com ciclo de 3 arquivos; `import type` não conta
 como dependência de valor.
