@@ -422,6 +422,63 @@ régua da regra e **341 achados somando todas as regras — o mesmo número de a
 mede que mexer no extrator não moveu nenhuma das outras 6 regras que leem `FunctionFact.name`.
 Próxima da fila: `middle-man`.
 
+#### 5ª regra migrada — `domain/middle-man`
+
+Era uma `RuleDefinition` com dois regexes: um reconhecia método pela assinatura em UMA linha, o outro
+reconhecia delegação por `return this.x.y(`. Virou `FactRule` lendo `functions` + `refs` + `params` +
+`fields`. Foi **a migração mais cara da fase até aqui — quatro REJECTs seguidos (r16 a r19)** — e a
+razão é a mesma nas quatro: a pergunta "este método é um repasse puro?" tem uma cauda longa de formas
+em que o TypeScript escreve trabalho próprio, e cada rodada revelou outra camada dela.
+
+**A r16 devolveu REJECT com 4 MAJOR**, todos procedentes, fechados em `81b28e5` e `f58b54c`. **A r17
+devolveu REJECT com 4 MAJOR + 1 MINOR** e o usuário decidiu **ampliar o schema** em vez de aceitar as
+limitações: nasceram `ParamFact.assignedTo` (`fa9519a`), que é o que faz um membro ser um colaborador
+entregue de fora em vez de nome que coincide, e `FunctionFact.statementCount` (`3a9c1f6`). **A r18
+devolveu REJECT com 6 achados** — try/catch, switch e ternário passavam como repasse, o que criou
+`FunctionFact.branchCount` (`ccf8bc5`); `assignedTo` correlacionava texto e ganhou guardas
+(`3a1940f`); e uma classe expressa passou a herdar o nome do declarador (`307b413`).
+
+**A r19 devolveu REJECT com 6 MAJOR + 3 MINOR — todos confirmados por sonda própria antes de qualquer
+correção**, e foi a rodada que mostrou onde o modelo de fatos ainda não alcançava:
+
+| # | Achado | Como foi fechado | Commit |
+|---|---|---|---|
+| 1 | `assignedTo` perdia membros: o pós-processamento pulava o parâmetro assim que ele afirmava algo | passou a acumular, sem repetir | `17b27dc` |
+| 2 | identificador no default do destructuring virava binding do parâmetro | a coleta de nomes não desce no lado direito | `a69cbef` |
+| 3 | parâmetro-property com default era afirmado como colaborador externo | default não afirma origem — a mesma linha que já exclui `??=` | `fa4b061` |
+| 4 | shadow em bloco posterior e isolado apagava atribuição válida anterior | shadowing virou léxico: desce com o walk, vale só no bloco que declara | `c62dcad` |
+| 5 | trabalho próprio dentro dos argumentos do repasse passava batido | **fato novo** `FunctionFact.ownCallCount` — chamada a nome simples não deixa ref | `acf015b` |
+| 6 | `?.` não contava como decisão | `optional_chain` entrou nos nós de decisão | `0041e21` |
+| 7 | `label:` escondia N statements atrás de um | a contagem atravessa label e bloco nu | `2c6c895` |
+| 8 | `branchCount` cobrava do corpo as decisões escritas nos defaults da assinatura | a contagem para na assinatura, e volta a valer no corpo de um closure ali dentro | `da77327` |
+
+Os achados 5 e 7 são os que importam para o desenho: **"1 statement + 0 branches + 1 ref" não define
+repasse puro.** `this.svc.create(validate(input))` conta um statement, nenhuma decisão e um ref — e
+mesmo assim o método molda a pergunta antes de passá-la adiante. Chamada a nome simples não gera
+`RefFact` nenhum, então nada nos fatos existentes a enxergava; foi preciso um fato novo. `passThrough`
+tem hoje **seis condições**, e a sexta é essa.
+
+**Achado 9 — não é dívida deste código, é o argumento do fact store.** `arch/class-too-many-fields`
+acusou uma classe `"handed"` que não existe: a regra é `mode: regex`, faz `source.match(/class\s+(\w+)/)`
+sobre o texto cru, e o primeiro match cai dentro de um **comentário** ("A class handed back as a
+value…"). O mesmo padrão apareceu de novo durante a medição: `fp/redundant-lambda` usa
+`\((\w+)\)\s*=>\s*(\w+)\(\1\)` **sem âncora de fim**, então acusa de redundante
+`(d) => kindOf(d) === 'variable_declarator'`, que não é. As duas são exatamente o tipo de regra que a
+fase 4 existe para substituir — ficam como item de fila, não como correção desta rodada.
+
+**Estado ao fim da regra:** 846 testes (2 skipped), typecheck em 0, self-scan em 0 issues. Validação
+fim-a-fim pela CLI sobre as fixtures do revisor: os **5 falsos positivos sumiram** e os **2 falsos
+negativos voltaram a ser detectados**.
+
+**Dívida declarada, e ela cresceu:** a régua completa de `src/` está em **355** contra o baseline
+**341** de `f58b54c` — **+14**, todos abaixo de `error` (o self-scan bloqueante segue em 0). O
+`walk` foi de 95 para **118 linhas** e `extract-typescript.ts` de 562 para **720**, com `arch/god-file`
+acusando tanto as 721 linhas quanto as 24 funções. Refatorar o `walk` exige mandato próprio e já foi
+adiado duas rodadas; é a primeira coisa da fila antes da 6ª regra.
+
+**Medição — o método importa:** só vale clone git real + `--no-cache`. `git archive` perde o `.git` e
+medir com cache reaproveita resultado velho; foi assim que a r18 produziu um número que não reproduzia.
+
 ### Fase 4 — DSL declarativa (4.5)
 
 - `select` / `where` / `group_by` / `having` sobre as tabelas
