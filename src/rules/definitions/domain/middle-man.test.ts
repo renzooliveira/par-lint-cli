@@ -125,12 +125,60 @@ describe('domain/middle-man', () => {
   it('does not count a chain that reaches past the collaborator', async () => {
     const { findings } = await evaluateSource([
       'class OrderFacade {',
+      '  constructor(private svc: OrderService) {}',
       '  getAll() { return this.svc.repo.getAll(); }',
       '  getById(id: string) { return this.svc.repo.getById(id); }',
       '  create(data: CreateOrderDto) { return this.svc.repo.create(data); }',
       '}',
     ].join('\n'));
 
+    expect(findings).toHaveLength(0);
+  });
+
+  it('does not count a member the method only reads', async () => {
+    const { findings } = await evaluateSource([
+      'class OrderPolicy {',
+      '  constructor(private order: Order) {}',
+      "  isPaid() { return this.order.status === 'paid'; }",
+      "  isOpen() { return this.order.status !== 'closed'; }",
+      "  isNew() { return this.order.status === 'new'; }",
+      '}',
+    ].join('\n'));
+
+    expect(findings).toHaveLength(0);
+  });
+
+  it('counts a collaborator the constructor assigns to a declared field', async () => {
+    const { findings } = await evaluateSource([
+      'class OrderFacade {',
+      '  private svc: OrderService;',
+      '  constructor(svc: OrderService) { this.svc = svc; }',
+      '  getAll() { return this.svc.getAll(); }',
+      '  getById(id: string) { return this.svc.getById(id); }',
+      '  create(data: CreateOrderDto) { return this.svc.create(data); }',
+      '}',
+    ].join('\n'));
+
+    expect(findings).toHaveLength(1);
+    expect(findings[0]!.message).toContain('3/3');
+  });
+
+  it('leaves a class sitting exactly on the threshold alone', async () => {
+    const { findings } = await evaluateSource([
+      'class OrderFacade {',
+      '  constructor(private svc: OrderService) {}',
+      '  getAll() { return this.svc.getAll(); }',
+      '  getById(id: string) { return this.svc.getById(id); }',
+      '  create(data: CreateOrderDto) { return this.svc.create(data); }',
+      '  remove(id: string) { return this.svc.remove(id); }',
+      '  audit(data: CreateOrderDto) {',
+      '    const entry = this.toEntry(data);',
+      '    return this.log.write(entry);',
+      '  }',
+      '}',
+    ].join('\n'));
+
+    // 4 of 5 delegate: exactly 0.8, which the threshold has to exclude.
     expect(findings).toHaveLength(0);
   });
 

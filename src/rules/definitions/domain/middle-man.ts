@@ -26,15 +26,20 @@ const FIELD_FROM_CALL = 'field_initialized_by_call';
 
 /**
  * The member a method hands its whole question to, or null when the method does
- * anything else. Whether the source wrote a call or read a property is not in
- * the facts, and it does not separate the two cases anyway: both pass the
- * question on whole. What does separate them is the count — a method that
- * reaches twice decided something between the two reaches.
+ * anything else. Three conditions, and dropping any one of them lets something
+ * else through: the reach has to be the only one the method makes, or the
+ * method decided something between two reaches; it has to be a call, or the
+ * method read a value to decide with rather than passing the question on; and
+ * it has to stop at the member, or the method walked past it.
+ *
+ * A call the method makes without a receiver — `audit(order)` — is in no ref at
+ * all, so a method that does that before delegating still reads as a pass-through.
  */
 function passThroughMember(query: FactQuery, functionId: string): string | null {
   const refs = query.byFunction(functionId)?.refs ?? [];
   const only = refs[0];
-  if (refs.length !== 1 || only!.root !== SELF_ROOT || only!.depth !== DELEGATION_DEPTH) return null;
+  if (refs.length !== 1 || !only!.isCall) return null;
+  if (only!.root !== SELF_ROOT || only!.depth !== DELEGATION_DEPTH) return null;
 
   return only!.prop;
 }
@@ -68,10 +73,13 @@ export const middleManRule: FactRule = {
       if (methods.length < MIN_METHODS) continue;
 
       // Handed to the class from outside — the only shape of collaborator the
-      // facts state outright.
+      // facts state outright, and the one that recognizes the classic injection:
+      // a field declared bare and filled by the constructor is indistinguishable
+      // from state of the class's own until the constructor's parameters name it.
+      // A parameter that declares no member reaches no `this.x` that compiles,
+      // so taking every parameter name costs nothing on source that type-checks.
       const ctor = view.methods.find((fn) => fn.kind === 'constructor');
       const handedOver = new Set((ctor ? query.byFunction(ctor.id)?.params ?? [] : []).map((param) => param.name));
-      const builtHere = new Set(view.fields.filter((field) => field.initCall === null).map((field) => field.name));
       const fromCall = new Set(view.fields.filter((field) => field.initCall !== null).map((field) => field.name));
 
       let delegating = 0;
@@ -79,12 +87,12 @@ export const middleManRule: FactRule = {
 
       for (const fn of methods) {
         const member = passThroughMember(query, fn.id);
-        // A field the class wrote out itself is its own state: pushing onto an
-        // array it declared is the opposite of a middle man, it is the class
-        // keeping the array to itself.
-        if (member === null || builtHere.has(member)) continue;
+        if (member === null) continue;
         if (handedOver.has(member)) delegating += 1;
         else if (fromCall.has(member)) undecided += 1;
+        // Anything else is state the class wrote out for itself: pushing onto an
+        // array it declared is the opposite of a middle man, it is the class
+        // keeping the array to itself.
       }
 
       if (delegating / methods.length > threshold) {
