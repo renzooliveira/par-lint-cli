@@ -1,0 +1,12 @@
+# Fixtures deliberadas de secrets falsos — insumo de teste da regra
+# security/hardcoded-secret deste CLI. O guard global (secrets-scan.sh)
+# usa este config quando presente.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Fake secrets used as fixtures for the security rules"
+paths = [
+  '''fixtures/violations/security/.*''',
+  '''src/rules/definitions/security/hardcoded-secret\.test\.ts''',
+]

@@ -1,57 +1,64 @@
-import type { RuleDefinition } from '../../../engine/runner.js';
-import { readSource } from '../../../adapters/ast-grep.js';
+import type { Abstention, FactRule } from '../../../facts/rule.js';
+import type { Finding } from '../../../types/finding.js';
 import { createFinding } from '../../../engine/finding.js';
 
-const PRIMITIVES = /\b(string|number|boolean)\b/g;
-const METHOD_RE = /(?:function\s+\w+|(?:async\s+)?\w+)\s*\(([^)]{20,})\)/g;
 const MIN_PRIMITIVE_PARAMS = 4;
 
-export const primitiveObsessionRule: RuleDefinition = {
+export const primitiveObsessionRule: FactRule = {
   id: 'domain/primitive-obsession',
-  version: '1.0.0',
+  version: '2.0.0',
   category: 'domain',
   severity: 'info',
-  description: 'Detects methods with too many primitive parameters instead of value objects',
+  evidence_class: 'structural',
   principle: 'Domain concepts deserve dedicated types, not naked primitives',
   applicable_to: ['is_typescript', 'is_service', 'is_component'],
+  abstains_on: ['unannotated_params'],
 
-  async run(file, _config, cwd) {
-    if (!file.path.endsWith('.ts')) return [];
+  evaluate({ store, query, file }) {
+    const findings: Finding[] = [];
+    const abstentions: Abstention[] = [];
 
-    const source = await readSource(file.path, cwd);
-    const lines = source.split('\n');
-    const findings = [];
+    for (const fn of store.functions) {
+      const params = query.byFunction(fn.id)?.params ?? [];
+      const primitiveCount = params.filter((param) => param.isPrimitive).length;
 
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i]!;
-      METHOD_RE.lastIndex = 0;
-      let match: RegExpExecArray | null;
-      while ((match = METHOD_RE.exec(line)) !== null) {
-        const params = match[1]!;
-        const primitiveCount = (params.match(PRIMITIVES) ?? []).length;
-        if (primitiveCount >= MIN_PRIMITIVE_PARAMS) {
-          findings.push(createFinding({
-            rule_id: 'domain/primitive-obsession',
-            file: file.path,
-            line: i + 1,
-            column: match.index + 1,
-            severity: 'info',
-            message: `Function has ${primitiveCount} primitive parameters. Consider grouping into a value object or DTO.`,
-            source_principle: 'Domain concepts deserve dedicated types instead of raw primitives',
-            category: 'domain',
-            fix_complexity: 'M',
-            evidence_trail: [{
-              tool: 'regex',
-              query: { file: file.path },
-              result: { line: i + 1, primitiveCount },
-              timestamp: new Date().toISOString(),
-              cache_hit: false,
-            }],
-          }));
-        }
+      if (primitiveCount >= MIN_PRIMITIVE_PARAMS) {
+        findings.push(createFinding({
+          rule_id: 'domain/primitive-obsession',
+          rule_version: '2.0.0',
+          file: file.path,
+          line: fn.line,
+          severity: 'info',
+          evidence_class: 'structural',
+          message: `Function has ${primitiveCount} primitive parameters. Consider grouping into a value object or DTO.`,
+          source_principle: 'Domain concepts deserve dedicated types instead of raw primitives',
+          category: 'domain',
+          fix_complexity: 'M',
+          evidence_trail: [{
+            tool: 'facts.params',
+            query: { file: file.path, function: fn.name },
+            result: { line: fn.line, primitiveCount },
+            timestamp: new Date().toISOString(),
+            cache_hit: false,
+          }],
+        }));
+        continue;
+      }
+
+      // An unannotated parameter carries no type to classify, so the verdict
+      // would rest on a guess. The rule only says so when that guess is what
+      // separates the function from the threshold — otherwise it stays silent.
+      const unannotated = params.filter((param) => param.typeText === null).length;
+      if (unannotated > 0 && primitiveCount + unannotated >= MIN_PRIMITIVE_PARAMS) {
+        abstentions.push({
+          rule_id: 'domain/primitive-obsession',
+          file: file.path,
+          reason: 'unannotated_params',
+          detail: fn.name,
+        });
       }
     }
 
-    return findings;
+    return { findings, abstentions };
   },
 };

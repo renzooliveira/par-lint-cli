@@ -31,7 +31,7 @@ export const preferExistingUtilityRule: RuleDefinition = {
   principle: 'Check shared utilities before writing a new one — someone probably already solved it',
   applicable_to: ['is_typescript'],
 
-  async run(file, config, cwd) {
+  async run(file, _config, cwd) {
     if (!file.path.endsWith('.ts') || file.path.endsWith('.spec.ts') || file.path.endsWith('.test.ts')) return [];
     if (file.path.includes('/utils/') || file.path.includes('/helpers/') || file.path.includes('.util.')) return [];
 

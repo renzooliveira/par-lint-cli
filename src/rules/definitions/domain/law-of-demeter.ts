@@ -1,55 +1,87 @@
-import type { RuleDefinition } from '../../../engine/runner.js';
-import { readSource } from '../../../adapters/ast-grep.js';
+import type { FactRule } from '../../../facts/rule.js';
 import { createFinding } from '../../../engine/finding.js';
 
-export const lawOfDemeterRule: RuleDefinition = {
+const MIN_CHAIN_DEPTH = 3;
+
+/**
+ * The receiver: reaching into yourself is not a violation. `this` is what the
+ * store normalizes to; `self` is the alias the source itself binds when a
+ * closure needs the receiver by another name.
+ */
+const SELF_ROOTS = new Set(['this', 'self']);
+
+/**
+ * Roots nobody is expected to delegate through. Reaching into the platform is
+ * not the coupling this rule is about, and flagging it only trains the reader
+ * to ignore the rule.
+ */
+const AMBIENT_ROOTS = new Set([
+  'console',
+  'Math',
+  'Object',
+  'Array',
+  'JSON',
+  'Number',
+  'String',
+  'Date',
+  'Promise',
+  'process',
+  'module',
+  'exports',
+  'window',
+  'document',
+  'navigator',
+]);
+
+/**
+ * Operators that configure a pipeline instead of reaching through it. A chain
+ * ending in one of them reads as one subject being set up — the dots are the
+ * pipeline's own shape, not a walk through strangers.
+ */
+const FLUENT_TERMINALS = new Set(['pipe', 'subscribe', 'then', 'catch', 'finally']);
+
+export const lawOfDemeterRule: FactRule = {
   id: 'domain/law-of-demeter',
-  version: '1.0.0',
+  version: '2.0.0',
   category: 'domain',
   severity: 'info',
-  description: 'Detects deep property chain access (3+ dots) violating Law of Demeter',
+  evidence_class: 'structural',
   principle: 'Objects should only talk to immediate friends, not strangers',
   applicable_to: ['is_typescript'],
+  // Depth is counted, not inferred: with the chain folded by the extractor
+  // there is no case where this rule cannot decide.
+  abstains_on: [],
 
-  async run(file, config, cwd) {
-    if (!file.path.endsWith('.ts') || file.path.endsWith('.spec.ts') || file.path.endsWith('.test.ts')) return [];
+  evaluate({ store, file }) {
+    if (file.tags.includes('is_test')) return { findings: [], abstentions: [] };
 
-    const source = await readSource(file.path, cwd);
-    const findings = [];
-    const lines = source.split('\n');
+    const deep = store.refs.filter((ref) => (
+      ref.depth >= MIN_CHAIN_DEPTH
+      && !SELF_ROOTS.has(ref.root)
+      && !AMBIENT_ROOTS.has(ref.root)
+      && !FLUENT_TERMINALS.has(ref.terminal)
+    ));
 
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i]!;
-      if (/^\s*(\/\/|\/\*|\*)/.test(line)) continue;
-      if (/import\s/.test(line)) continue;
+    const findings = deep.map((ref) => createFinding({
+      rule_id: 'domain/law-of-demeter',
+      rule_version: '2.0.0',
+      file: file.path,
+      line: ref.line,
+      severity: 'info',
+      evidence_class: 'structural',
+      message: `Chain of depth ${ref.depth} from "${ref.root}" reaching "${ref.prop}" violates Law of Demeter. Extract intermediate variable or delegate to object.`,
+      source_principle: 'Objects should only talk to immediate friends',
+      category: 'domain',
+      fix_complexity: 'M',
+      evidence_trail: [{
+        tool: 'facts.refs',
+        query: { file: file.path, root: ref.root },
+        result: { line: ref.line, depth: ref.depth, prop: ref.prop },
+        timestamp: new Date().toISOString(),
+        cache_hit: false,
+      }],
+    }));
 
-      const chains = line.match(/\b\w+(?:\.\w+){3,}/g);
-      if (!chains) continue;
-
-      for (const chain of chains) {
-        if (/^(this|self|console|Math|Object|Array|JSON|Number|String|Date|Promise|process|module|exports|window|document|navigator)\b/.test(chain)) continue;
-        if (/\.(pipe|subscribe|then|catch|finally)\b/.test(chain)) continue;
-
-        findings.push(createFinding({
-          rule_id: 'domain/law-of-demeter',
-          file: file.path,
-          line: i + 1,
-          severity: 'info',
-          message: `Deep chain "${chain}" violates Law of Demeter. Extract intermediate variable or delegate to object.`,
-          source_principle: 'Objects should only talk to immediate friends',
-          category: 'domain',
-          fix_complexity: 'M',
-          evidence_trail: [{
-            tool: 'regex.deepChain',
-            query: { file: file.path },
-            result: { line: i + 1, chain },
-            timestamp: new Date().toISOString(),
-            cache_hit: false,
-          }],
-        }));
-      }
-    }
-
-    return findings;
+    return { findings, abstentions: [] };
   },
 };

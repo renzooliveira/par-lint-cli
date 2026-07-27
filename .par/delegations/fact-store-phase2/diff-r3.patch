@@ -1,0 +1,126 @@
+diff --git a/.par/features/fact-store/README.md b/.par/features/fact-store/README.md
+index 76c7343..440f04d 100644
+--- a/.par/features/fact-store/README.md
++++ b/.par/features/fact-store/README.md
+@@ -230,9 +230,26 @@ CLI deixou um resultado fora do filtro:
+ 4. **`--rule` alcança abstenções** (`dc5fdcf`). O filtro só estreitava `report.findings`, e uma
+    varredura pedida para uma regra ainda entregava a abstenção de outra.
+ 
++**A rodada 2 confirmou as cinco correções e devolveu dois MINOR, ambos nascidos do quarto commit.**
++O revisor mutou cada conserto (`self`, `terminal`, exclusão fluente, `method_signature`, `--rule`) e
++viu o teste correspondente falhar, então os testes prendem o comportamento em vez de passar por
++acaso. Os dois achados eram do CLI, não das regras:
++
++5. **O resumo voltou a contar o que a lista contém** (`274912c`). Filtrar `report.abstentions` sem
++   recalcular `summary.total_abstentions` deixava o relatório em contradição consigo mesmo — lista
++   vazia ao lado de resumo dizendo uma. As contagens passaram a ser montadas de uma vez a partir das
++   listas como ficaram, o que também encerrou a quinta mutação externa de `summary` que
++   `domain/external-mutation` acusou como erro no self-scan.
++6. **`--category` e `--severity` alcançam abstenções** (`f59f7ba`). Limitar o conserto a `--rule` foi
++   decisão de escopo declarada ao revisor, e ele rebateu com razão: se a abstenção é resultado do
++   scan, ela responde aos três filtros. Como ela não carrega categoria nem severidade próprias,
++   ambas são lidas de volta da regra que se absteve. **Consequência prática:** o comando padrão
++   (`--severity error`) deixa de exibir abstenções de regras `info` — inclusive a de
++   `primitive-obsession` em `src/engine/runner.ts`, que só aparece agora com `--severity info`.
++
+ **Efeito das correções no self-scan: nenhum.** `law-of-demeter` segue com 5 achados e
+ `primitive-obsession` com 2 em `src/`, porque aqui não há alias `self`, cadeia fluente nem interface
+-de 4 primitivas. O valor está nos projetos que o par-lint analisa, onde `.pipe()` é rotina. 750
++de 4 primitivas. O valor está nos projetos que o par-lint analisa, onde `.pipe()` é rotina. 751
+ testes verdes.
+ 
+ ### Fase 3 — Migração de `domain/` (4.3 + 4.4)
+diff --git a/e2e/fact-rules.test.ts b/e2e/fact-rules.test.ts
+index b9277ed..3b4fd1a 100644
+--- a/e2e/fact-rules.test.ts
++++ b/e2e/fact-rules.test.ts
+@@ -20,6 +20,7 @@ function run(args: string): string {
+ interface Report {
+   findings: { rule_id: string }[];
+   abstentions: { rule_id: string; reason: string }[];
++  summary: { total_abstentions: number };
+ }
+ 
+ describe('Fact rules E2E', () => {
+@@ -42,5 +43,23 @@ describe('Fact rules E2E', () => {
+ 
+     expect(report.findings.every((f) => f.rule_id === 'domain/law-of-demeter')).toBe(true);
+     expect(report.abstentions).toEqual([]);
++    // A summary that outlives the list it summarizes makes the report disagree
++    // with itself, and a consumer reading either one is right.
++    expect(report.summary.total_abstentions).toBe(0);
++  });
++
++  // An abstention carries no category or severity of its own — both belong to
++  // the rule that abstained. Without reading them back, a scan narrowed to
++  // another category or to errors alone still ships this one.
++  it('drops abstentions that the category and severity filters exclude', { timeout: 20000 }, () => {
++    const byCategory: Report = JSON.parse(
++      run(`review --target "${FIXTURE}" --json --no-cache --category arch`),
++    );
++    const bySeverity: Report = JSON.parse(
++      run(`review --target "${FIXTURE}" --json --no-cache --severity error`),
++    );
++
++    expect(byCategory.abstentions).toEqual([]);
++    expect(bySeverity.abstentions).toEqual([]);
+   });
+ });
+diff --git a/src/cli/commands/review.ts b/src/cli/commands/review.ts
+index 794178e..b2c28ca 100644
+--- a/src/cli/commands/review.ts
++++ b/src/cli/commands/review.ts
+@@ -140,22 +140,38 @@ export const reviewCommand = new Command('review')
+       }
+ 
+       report.findings = filtered;
+-      // An abstention is a result of the scan like a finding is, so a run
+-      // narrowed to one rule that still carries another rule's abstention is
+-      // not the scan that was asked for.
+-      if (ruleFilter) {
+-        report.abstentions = report.abstentions.filter((a) => ruleFilter.has(a.rule_id));
+-      }
+-
+-      report.summary.total_findings = report.findings.length;
+-      report.summary.by_severity = {};
+-      report.summary.by_category = {};
+-      report.summary.by_status = {};
++      // An abstention is a result of the scan like a finding is, so it answers
++      // to the same filters. It carries no category or severity of its own —
++      // both belong to the rule that abstained, and are read back from it.
++      const abstainingRules = new Map(ALL_FACT_RULES.map((rule) => [rule.id, rule]));
++      report.abstentions = report.abstentions.filter((abstention) => {
++        const rule = abstainingRules.get(abstention.rule_id);
++        if (!rule) return true;
++
++        return (!ruleFilter || ruleFilter.has(rule.id))
++          && (!categoryFilter || categoryFilter.has(rule.category))
++          && (SEVERITY_RANK[config.rules[rule.id]?.severity ?? rule.severity] ?? 0) >= minRank;
++      });
++
++      const bySeverity: Record<string, number> = {};
++      const byCategory: Record<string, number> = {};
++      const byStatus: Record<string, number> = {};
+       for (const f of report.findings) {
+-        report.summary.by_severity[f.severity] = (report.summary.by_severity[f.severity] ?? 0) + 1;
+-        report.summary.by_category[f.category] = (report.summary.by_category[f.category] ?? 0) + 1;
+-        report.summary.by_status[f.status] = (report.summary.by_status[f.status] ?? 0) + 1;
+-      }
++        bySeverity[f.severity] = (bySeverity[f.severity] ?? 0) + 1;
++        byCategory[f.category] = (byCategory[f.category] ?? 0) + 1;
++        byStatus[f.status] = (byStatus[f.status] ?? 0) + 1;
++      }
++
++      // Counting once, from the lists as they ended up, is what keeps the
++      // summary from outliving the filtering that produced them.
++      report.summary = {
++        ...report.summary,
++        total_findings: report.findings.length,
++        total_abstentions: report.abstentions.length,
++        by_severity: bySeverity,
++        by_category: byCategory,
++        by_status: byStatus,
++      };
+ 
+       report.diff.new_findings = report.findings.filter((f) => f.status === 'new').map((f) => f.finding_id);
+       report.diff.persistent_findings = report.findings.filter((f) => f.status === 'persistent').map((f) => f.finding_id);

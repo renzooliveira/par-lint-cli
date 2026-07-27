@@ -55,7 +55,10 @@ export class FileCache {
   }
 }
 
-export async function hashFile(filePath: string): Promise<string> {
-  const content = await readFile(filePath, 'utf-8');
+export function hashText(content: string): string {
   return createHash('sha256').update(content).digest('hex').slice(0, 16);
+}
+
+export async function hashFile(filePath: string): Promise<string> {
+  return hashText(await readFile(filePath, 'utf-8'));
 }

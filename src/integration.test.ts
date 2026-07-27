@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { RuleRunner } from './engine/runner.js';
-import { ALL_RULES } from './rules/registry.js';
+import { ALL_RULES, ALL_FACT_RULES } from './rules/registry.js';
 import { categorizeFiles } from './discovery/categorizer.js';
 import { parLintConfigSchema } from './config/schema.js';
 import { reconcileFindings } from './engine/state.js';
@@ -13,10 +13,13 @@ const FIXTURES = path.resolve(import.meta.dirname, '../fixtures');
 const config = parLintConfigSchema.parse({ project: { name: 'integration-test' } });
 
 describe('integration: full pipeline', () => {
+  // The total is split across two registries: a rule migrated to facts leaves
+  // ALL_RULES for ALL_FACT_RULES, so the sum is what must stay whole.
   it('registers all rules', () => {
     const runner = new RuleRunner();
     runner.registerMany(ALL_RULES);
-    expect(runner.registeredRules).toHaveLength(146);
+    expect(runner.registeredRules).toHaveLength(143);
+    expect(ALL_FACT_RULES).toHaveLength(5);
   });
 
   it('runs all rules against violation fixtures and produces findings', async () => {

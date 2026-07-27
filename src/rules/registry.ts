@@ -1,4 +1,5 @@
 import type { RuleDefinition } from '../engine/runner.js';
+import type { FactRule } from '../facts/rule.js';
 import { subscribeWithoutCleanupRule } from './definitions/state/subscribe-without-cleanup.js';
 import { externalSignalMutationRule } from './definitions/state/external-signal-mutation.js';
 import { twoWayBindingLargeFormRule } from './definitions/state/two-way-binding-large-form.js';
@@ -74,6 +75,8 @@ import { catchOnlyConsoleRule } from './definitions/error/catch-only-console.js'
 import { commentedOutCodeRule } from './definitions/hygiene/commented-out-code.js';
 import { unusedImportRule } from './definitions/hygiene/unused-import.js';
 import { deadCodeAfterReturnRule } from './definitions/hygiene/dead-code-after-return.js';
+import { noDebugLogRule } from './definitions/hygiene/no-debug-log.js';
+import { unmappedTodoRule } from './definitions/hygiene/unmapped-todo.js';
 import { constructorInjectionRule } from './definitions/component/constructor-injection.js';
 import { typeAssertionWithoutGuardRule } from './definitions/typescript/type-assertion-without-guard.js';
 import { mutatingArrayMethodRule } from './definitions/fp/mutating-array-method.js';
@@ -177,7 +180,6 @@ export const ALL_RULES: RuleDefinition[] = [
   missingMotionReduceRule,
   externalMutationRule,
   anemicEntityRule,
-  primitiveObsessionRule,
   missingPaginationRule,
   featureEnvyRule,
   inappropriateIntimacyRule,
@@ -222,10 +224,11 @@ export const ALL_RULES: RuleDefinition[] = [
   commentedOutCodeRule,
   unusedImportRule,
   deadCodeAfterReturnRule,
+  noDebugLogRule,
+  unmappedTodoRule,
   constructorInjectionRule,
   typeAssertionWithoutGuardRule,
   mutatingArrayMethodRule,
-  lawOfDemeterRule,
   preferIonComponentRule,
   ngoninitForDataLoadingRule,
   ionicmoduleInStandaloneRule,
@@ -258,9 +261,6 @@ export const ALL_RULES: RuleDefinition[] = [
   hardcodedSecretRule,
   mutableStateInComputedRule,
   hardcodedTextRule,
-  dataClumpsRule,
-  middleManRule,
-  temporaryFieldRule,
   noCrossSliceImportRule,
   mixedConcernsInDirectoryRule,
   wrongLifecycleRule,
@@ -293,4 +293,13 @@ export const ALL_RULES: RuleDefinition[] = [
   customWithoutJustificationRule,
   crossAggregateDirectCallRule,
   arrayAsCollectionAnemicRule,
+];
+
+/** Rules evaluated over the fact store, registered apart from the file-reading ones. */
+export const ALL_FACT_RULES: FactRule[] = [
+  primitiveObsessionRule,
+  lawOfDemeterRule,
+  temporaryFieldRule,
+  dataClumpsRule,
+  middleManRule,
 ];

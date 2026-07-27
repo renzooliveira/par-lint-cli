@@ -21,7 +21,7 @@ export const preferFrameworkSolutionRule: RuleDefinition = {
   principle: 'Use framework APIs instead of reinventing — they handle edge cases and testing',
   applicable_to: ['is_typescript'],
 
-  async run(file, config, cwd) {
+  async run(file, _config, cwd) {
     if (!file.path.endsWith('.ts') || file.path.endsWith('.spec.ts') || file.path.endsWith('.test.ts')) return [];
 
     const source = await readSource(file.path, cwd);

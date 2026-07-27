@@ -11,7 +11,7 @@ export const subscribeInServiceRule: RuleDefinition = {
   principle: 'Services should return Observables, letting consumers manage subscriptions',
   applicable_to: ['is_typescript'],
 
-  async run(file, config, cwd) {
+  async run(file, _config, cwd) {
     if (!file.path.endsWith('.ts')) return [];
 
     const source = await readSource(file.path, cwd);

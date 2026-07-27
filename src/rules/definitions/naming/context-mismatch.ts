@@ -18,7 +18,7 @@ export const contextMismatchRule: RuleDefinition = {
   principle: 'Artifacts in feature directories should include the feature name for disambiguation',
   applicable_to: ['is_typescript'],
 
-  async run(file, config, cwd) {
+  async run(file, _config, cwd) {
     if (!file.path.endsWith('.ts') || file.path.endsWith('.spec.ts') || file.path.endsWith('.test.ts')) return [];
 
     const featureMatch = file.path.match(FEATURE_DIR_RE);

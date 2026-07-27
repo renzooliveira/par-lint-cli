@@ -11,7 +11,7 @@ export const missingPathmatchFullRule: RuleDefinition = {
   principle: 'Without pathMatch: "full", empty path redirects match all routes',
   applicable_to: ['is_typescript'],
 
-  async run(file, config, cwd) {
+  async run(file, _config, cwd) {
     if (!file.path.endsWith('.ts') || !file.path.includes('route')) return [];
 
     const source = await readSource(file.path, cwd);

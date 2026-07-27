@@ -1,0 +1,61 @@
+diff --git a/e2e/fact-rules.test.ts b/e2e/fact-rules.test.ts
+index 3b4fd1a..a384470 100644
+--- a/e2e/fact-rules.test.ts
++++ b/e2e/fact-rules.test.ts
+@@ -20,7 +20,7 @@ function run(args: string): string {
+ interface Report {
+   findings: { rule_id: string }[];
+   abstentions: { rule_id: string; reason: string }[];
+-  summary: { total_abstentions: number };
++  summary: { total_abstentions: number; by_confidence_band: Record<string, number> };
+ }
+ 
+ describe('Fact rules E2E', () => {
+@@ -62,4 +62,15 @@ describe('Fact rules E2E', () => {
+     expect(byCategory.abstentions).toEqual([]);
+     expect(bySeverity.abstentions).toEqual([]);
+   });
++
++  // The confidence bands are read as a description of the findings shipped in
++  // the same report, so a count that survives the filter describes findings the
++  // consumer cannot see.
++  it('counts the confidence bands over the findings the filter left', { timeout: 20000 }, () => {
++    const report: Report = JSON.parse(
++      run(`review --target "${FIXTURE}" --json --no-cache --rule domain/law-of-demeter`),
++    );
++
++    expect(report.summary.by_confidence_band).toEqual({ confident_positive: 1 });
++  });
+ });
+diff --git a/src/cli/commands/review.ts b/src/cli/commands/review.ts
+index b2c28ca..79f1cea 100644
+--- a/src/cli/commands/review.ts
++++ b/src/cli/commands/review.ts
+@@ -156,21 +156,25 @@ export const reviewCommand = new Command('review')
+       const bySeverity: Record<string, number> = {};
+       const byCategory: Record<string, number> = {};
+       const byStatus: Record<string, number> = {};
++      const byConfidenceBand: Record<string, number> = {};
+       for (const f of report.findings) {
+         bySeverity[f.severity] = (bySeverity[f.severity] ?? 0) + 1;
+         byCategory[f.category] = (byCategory[f.category] ?? 0) + 1;
+         byStatus[f.status] = (byStatus[f.status] ?? 0) + 1;
++        byConfidenceBand[f.confidence_band] = (byConfidenceBand[f.confidence_band] ?? 0) + 1;
+       }
+ 
+       // Counting once, from the lists as they ended up, is what keeps the
+-      // summary from outliving the filtering that produced them.
++      // summary from outliving the filtering that produced them. Rebuilt whole
++      // rather than spread over: a field carried across is a field that still
++      // describes findings the filter removed.
+       report.summary = {
+-        ...report.summary,
+         total_findings: report.findings.length,
+         total_abstentions: report.abstentions.length,
+         by_severity: bySeverity,
+         by_category: byCategory,
+         by_status: byStatus,
++        by_confidence_band: byConfidenceBand,
+       };
+ 
+       report.diff.new_findings = report.findings.filter((f) => f.status === 'new').map((f) => f.finding_id);

@@ -22,7 +22,7 @@ export const highEntropyStringRule: RuleDefinition = {
   principle: 'Secrets should be in environment variables, not source code',
   applicable_to: ['is_typescript'],
 
-  async run(file, config, cwd) {
+  async run(file, _config, cwd) {
     if (!file.path.endsWith('.ts') || file.path.endsWith('.spec.ts') || file.path.endsWith('.test.ts')) return [];
 
     const source = await readSource(file.path, cwd);

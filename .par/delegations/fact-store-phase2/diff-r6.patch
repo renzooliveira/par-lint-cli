@@ -1,0 +1,50 @@
+diff --git a/fixtures/valid/hygiene/type-as-alias.service.ts b/fixtures/valid/hygiene/type-as-alias.service.ts
+new file mode 100644
+index 0000000..8f7247d
+--- /dev/null
++++ b/fixtures/valid/hygiene/type-as-alias.service.ts
+@@ -0,0 +1,5 @@
++import { type as importedType } from './tokens.js';
++
++export class TypeAsAliasService {
++  readonly kind = importedType;
++}
+diff --git a/src/rules/definitions/hygiene/unused-import.test.ts b/src/rules/definitions/hygiene/unused-import.test.ts
+index cad95d8..a053458 100644
+--- a/src/rules/definitions/hygiene/unused-import.test.ts
++++ b/src/rules/definitions/hygiene/unused-import.test.ts
+@@ -31,4 +31,14 @@ describe('hygiene/unused-import', () => {
+ 
+     expect(findings).toHaveLength(0);
+   });
++
++  // `type` is also a legal exported name, and TypeScript reads `{ type as x }`
++  // as that name renamed — so here the alias is the identifier the file uses,
++  // and there is no modifier to strip.
++  it('passes an import of a binding literally named type', async () => {
++    const file = categorizeFile('valid/hygiene/type-as-alias.service.ts');
++    const findings = await unusedImportRule.run(file, config, FIXTURES);
++
++    expect(findings).toHaveLength(0);
++  });
+ });
+diff --git a/src/rules/definitions/hygiene/unused-import.ts b/src/rules/definitions/hygiene/unused-import.ts
+index ff93324..8a476b0 100644
+--- a/src/rules/definitions/hygiene/unused-import.ts
++++ b/src/rules/definitions/hygiene/unused-import.ts
+@@ -27,10 +27,12 @@ export const unusedImportRule: RuleDefinition = {
+       const match = IMPORT_RE.exec(lines[i]!);
+       if (!match) continue;
+ 
+-      // `type` modifies the import; the name being imported is what follows it,
+-      // and it is that name the file uses.
++      // The name the file uses is the alias when there is one, and the imported
++      // name otherwise. `type` is a modifier on that name — but only once the
++      // alias is out of the way, since `{ type as x }` imports a binding that is
++      // itself named `type`.
+       const identifiers = match[1]!.split(',')
+-        .map(s => s.trim().replace(/^type\s+/, '').split(/\s+as\s+/).pop()!.trim())
++        .map(s => s.trim().split(/\s+as\s+/).pop()!.trim().replace(/^type\s+/, ''))
+         .filter(Boolean);
+ 
+       for (const id of identifiers) {

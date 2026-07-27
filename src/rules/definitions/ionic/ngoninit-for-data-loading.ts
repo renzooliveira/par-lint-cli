@@ -11,7 +11,7 @@ export const ngoninitForDataLoadingRule: RuleDefinition = {
   principle: 'Ionic page lifecycle requires ionViewWillEnter for data that refreshes on navigation',
   applicable_to: ['is_component', 'is_typescript'],
 
-  async run(file, config, cwd) {
+  async run(file, _config, cwd) {
     if (!file.path.endsWith('.ts')) return [];
 
     const source = await readSource(file.path, cwd);

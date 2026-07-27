@@ -1,107 +1,115 @@
-import type { RuleDefinition } from '../../../engine/runner.js';
-import { readSource } from '../../../adapters/ast-grep.js';
+import type { FactRule } from '../../../facts/rule.js';
+import { ANONYMOUS_FUNCTION } from '../../../facts/schema.js';
 import { createFinding } from '../../../engine/finding.js';
 
-const FUNC_PARAMS_RE = /(?:function\s+(\w+)|(?:async\s+)?(\w+))\s*\(([^)]{10,})\)/g;
-const METHOD_PARAMS_RE = /^\s*(?:async\s+)?(?:public\s+|private\s+|protected\s+)?(\w+)\s*\(([^)]{10,})\)/;
+const DEFAULT_MIN_PARAMS = 3;
+const DEFAULT_MIN_OCCURRENCES = 2;
 
-function extractParamNames(paramStr: string): string[] {
-  return paramStr
-    .split(',')
-    .map(p => p.trim().split(/[\s:?=]/)[0]!)
-    .filter(n => n.length > 0);
+/** The functions a group of parameter names travels through, and where it starts. */
+interface Clump {
+  functions: string[];
+  ids: string[];
+  line: number;
 }
 
-export const dataClumpsRule: RuleDefinition = {
+export const dataClumpsRule: FactRule = {
   id: 'domain/data-clumps',
-  version: '1.0.0',
+  version: '2.0.0',
   category: 'domain',
   severity: 'info',
-  description: 'Detects same group of 3+ parameters appearing in multiple functions',
+  evidence_class: 'structural',
   principle: 'Recurring parameter groups indicate a missing type/interface',
   applicable_to: ['is_typescript'],
+  // Every function the store holds carries its whole parameter list, so there is
+  // no signature this rule sees without being able to decide about it.
+  abstains_on: [],
 
-  async run(file, config, cwd) {
-    if (!file.path.endsWith('.ts') || file.path.endsWith('.spec.ts') || file.path.endsWith('.test.ts')) return [];
+  evaluate({ store, query, file, config }) {
+    if (file.tags.includes('is_test')) return { findings: [], abstentions: [] };
 
     const opts = config.rules['domain/data-clumps'] as { min_params?: number; min_occurrences?: number } | undefined;
-    const minParams = opts?.min_params ?? 3;
-    const minOccurrences = opts?.min_occurrences ?? 2;
+    const minParams = opts?.min_params ?? DEFAULT_MIN_PARAMS;
+    const minOccurrences = opts?.min_occurrences ?? DEFAULT_MIN_OCCURRENCES;
 
-    const source = await readSource(file.path, cwd);
-    const lines = source.split('\n');
+    /** Group of names → the functions taking it, in the order they were read. */
+    const clumps = new Map<string, Clump>();
 
-    const funcSignatures: { name: string; params: string[]; line: number }[] = [];
+    for (const fn of store.functions) {
+      // A callback is written where it is passed, so a repeated parameter list in
+      // two of them is the shape of the callback contract rather than data of the
+      // domain travelling together. What separates the two is the name: a lambda
+      // a binding names is a function of the domain like any other, and skipping
+      // every lambda would hide the clumps those carry.
+      if (fn.kind === 'lambda' && fn.name === ANONYMOUS_FUNCTION) continue;
 
-    for (let i = 0; i < lines.length; i++) {
-      const line = lines[i]!;
-      const methodMatch = line.match(METHOD_PARAMS_RE);
-      if (methodMatch) {
-        funcSignatures.push({
-          name: methodMatch[1]!,
-          params: extractParamNames(methodMatch[2]!),
-          line: i + 1,
-        });
-        continue;
-      }
+      // Sorted so that the same group written in a different order is the same
+      // group: what repeats is the data travelling together, not the sequence.
+      const names = (query.byFunction(fn.id)?.params ?? []).map((param) => param.name).sort();
 
-      FUNC_PARAMS_RE.lastIndex = 0;
-      let funcMatch: RegExpExecArray | null;
-      while ((funcMatch = FUNC_PARAMS_RE.exec(line)) !== null) {
-        const name = funcMatch[1] ?? funcMatch[2] ?? 'anonymous';
-        funcSignatures.push({
-          name,
-          params: extractParamNames(funcMatch[3]!),
-          line: i + 1,
-        });
-      }
-    }
-
-    const clumpMap = new Map<string, { funcs: string[]; lines: number[] }>();
-
-    for (const sig of funcSignatures) {
-      if (sig.params.length < minParams) continue;
-
-      const sorted = [...sig.params].sort();
-      for (let size = minParams; size <= sorted.length; size++) {
-        for (let start = 0; start <= sorted.length - size; start++) {
-          const combo = sorted.slice(start, start + size).join(',');
-          const entry = clumpMap.get(combo) ?? { funcs: [], lines: [] };
-          entry.funcs.push(sig.name);
-          entry.lines.push(sig.line);
-          clumpMap.set(combo, entry);
+      // A signature shorter than the group being looked for enters no window:
+      // the loop below starts at `minParams` and stops at `names.length`.
+      for (let size = minParams; size <= names.length; size++) {
+        for (let start = 0; start + size <= names.length; start++) {
+          const combo = names.slice(start, start + size).join(',');
+          const entry = clumps.get(combo);
+          if (entry) {
+            entry.functions.push(fn.name);
+            entry.ids.push(fn.id);
+            continue;
+          }
+          clumps.set(combo, { functions: [fn.name], ids: [fn.id], line: fn.line });
         }
       }
     }
 
-    const findings: ReturnType<typeof createFinding>[] = [];
-    const reported = new Set<string>();
+    // A group is already described by a wider group the same functions take:
+    // every window inside that one would repeat the finding, and the windows of
+    // a signature of N parameters grow with N². Only containment justifies
+    // dropping a group — the same functions can take two groups without either
+    // being inside the other, and there each one says something the other does
+    // not.
+    const byTakers = new Map<string, [string, Clump][]>();
+    for (const [combo, clump] of clumps) {
+      if (clump.functions.length < minOccurrences) continue;
+      const takers = clump.ids.join('|');
+      const group = byTakers.get(takers);
+      if (group) group.push([combo, clump]);
+      else byTakers.set(takers, [[combo, clump]]);
+    }
 
-    for (const [combo, data] of clumpMap) {
-      if (data.funcs.length < minOccurrences) continue;
-      const key = combo;
-      if (reported.has(key)) continue;
-      reported.add(key);
+    const maximal: [string, Clump][] = [];
+    for (const group of byTakers.values()) {
+      const names = group.map(([combo]) => new Set(combo.split(',')));
+      group.forEach((entry, index) => {
+        const own = names[index]!;
+        const inside = names.some((other, position) => position !== index
+          && other.size > own.size
+          && [...own].every((name) => other.has(name)));
+        if (!inside) maximal.push(entry);
+      });
+    }
 
-      findings.push(createFinding({
+    const findings = maximal
+      .map(([combo, clump]) => createFinding({
         rule_id: 'domain/data-clumps',
+        rule_version: '2.0.0',
         file: file.path,
-        line: data.lines[0]!,
+        line: clump.line,
         severity: 'info',
-        message: `Parameters (${combo.replace(/,/g, ', ')}) appear together in ${data.funcs.length} functions (${data.funcs.join(', ')}). Consider creating a type.`,
+        evidence_class: 'structural',
+        message: `Parameters (${combo.replace(/,/g, ', ')}) appear together in ${clump.functions.length} functions (${clump.functions.join(', ')}). Consider creating a type.`,
         source_principle: 'Recurring parameter groups indicate a missing type',
         category: 'domain',
         fix_complexity: 'M',
         evidence_trail: [{
-          tool: 'regex.dataClumps',
-          query: { file: file.path },
-          result: { params: combo, functions: data.funcs },
+          tool: 'facts.params',
+          query: { file: file.path, params: combo },
+          result: { functions: clump.functions },
           timestamp: new Date().toISOString(),
           cache_hit: false,
         }],
       }));
-    }
 
-    return findings;
+    return { findings, abstentions: [] };
   },
 };

@@ -15,7 +15,7 @@ export const hardcodedSecretRule: RuleDefinition = {
   principle: 'Secrets must come from environment variables or secret managers, never hardcoded',
   applicable_to: ['is_typescript'],
 
-  async run(file, config, cwd) {
+  async run(file, _config, cwd) {
     if (!file.path.endsWith('.ts') || file.path.endsWith('.spec.ts') || file.path.endsWith('.test.ts')) return [];
     if (/\.env\.|environment\.(ts|js)/.test(file.path)) return [];
 

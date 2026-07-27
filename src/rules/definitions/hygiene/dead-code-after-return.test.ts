@@ -22,4 +22,13 @@ describe('hygiene/dead-code-after-return', () => {
 
     expect(findings).toHaveLength(0);
   });
+
+  // A return whose expression continues on the next line is one statement read
+  // as two, and the boolean operator that continues it is the seam.
+  it('passes a return whose expression continues with a boolean operator', async () => {
+    const file = categorizeFile('valid/hygiene/multiline-return.service.ts');
+    const findings = await deadCodeAfterReturnRule.run(file, config, FIXTURES);
+
+    expect(findings).toHaveLength(0);
+  });
 });

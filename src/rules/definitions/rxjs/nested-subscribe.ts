@@ -27,7 +27,7 @@ export const nestedSubscribeRule: RuleDefinition = {
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i]!;
 
-      for (const match of line.matchAll(SUBSCRIBE_RE)) {
+      for (const _match of line.matchAll(SUBSCRIBE_RE)) {
         if (subscribeDepth > 0) {
           findings.push(createFinding({
             rule_id: 'rxjs/nested-subscribe',

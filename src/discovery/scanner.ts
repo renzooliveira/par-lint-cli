@@ -8,12 +8,14 @@ export interface ScanOptions {
   exclude?: string[];
 }
 
-const DEFAULT_INCLUDE = [
-  '**/*.ts',
-  '**/*.html',
-  '**/*.scss',
-  '**/*.css',
-];
+/**
+ * The languages the product scans, in one place: the full scan, the incremental
+ * scan and the watch listener all derive from here. Three copies of this list is
+ * how C# reached the full scan alone.
+ */
+export const SOURCE_EXTENSIONS = ['ts', 'cs', 'html', 'scss', 'css'];
+
+const DEFAULT_INCLUDE = SOURCE_EXTENSIONS.map((ext) => `**/*.${ext}`);
 
 const DEFAULT_EXCLUDE = [
   '**/node_modules/**',
@@ -50,7 +52,7 @@ export function getChangedFiles(cwd: string, baseRef = 'HEAD~1'): string[] {
     const output = typeof raw === 'string' ? raw : raw.toString('utf-8');
     const allFiles = output.split('\n').filter((f) => f.length > 0);
 
-    const includeExts = new Set(['ts', 'html', 'scss', 'css']);
+    const includeExts = new Set(SOURCE_EXTENSIONS);
     const excludePatterns = DEFAULT_EXCLUDE.map((p) => globToRegex(p));
 
     return allFiles

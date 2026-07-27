@@ -36,6 +36,7 @@ export const godFileRule: RuleDefinition = {
         file: file.path,
         line: 1,
         severity: 'warning',
+        evidence_class: 'arithmetic',
         message: `God file: ${metrics.lineCount} lines exceeds max ${maxLines}. Split responsibilities.`,
         source_principle: 'Single file should not accumulate multiple responsibilities',
         category: 'arch',

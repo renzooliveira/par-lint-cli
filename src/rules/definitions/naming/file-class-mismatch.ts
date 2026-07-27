@@ -22,7 +22,7 @@ export const fileClassMismatchRule: RuleDefinition = {
   principle: 'File name and class name must be bidirectionally convertible for discoverability',
   applicable_to: ['is_typescript'],
 
-  async run(file, config, cwd) {
+  async run(file, _config, cwd) {
     if (!file.path.endsWith('.ts') || file.path.endsWith('.spec.ts') || file.path.endsWith('.test.ts')) return [];
     if (file.path.endsWith('index.ts')) return [];
 

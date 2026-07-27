@@ -15,7 +15,7 @@ import { formatConsole } from '../formatters/console.js';
 import { formatSarif } from '../formatters/sarif.js';
 import { formatMarkdown } from '../formatters/markdown.js';
 import { formatClaudeContext } from '../formatters/claude-context.js';
-import { ALL_RULES } from '../../rules/registry.js';
+import { ALL_RULES, ALL_FACT_RULES } from '../../rules/registry.js';
 import { loadCustomRules } from '../../engine/plugin-loader.js';
 import { loadYamlRules, loadBuiltinYamlRules } from '../../engine/yaml-loader.js';
 import { globby } from 'globby';
@@ -80,6 +80,7 @@ export const reviewCommand = new Command('review')
       spinner.text = 'Running rules...';
       const runner = new RuleRunner();
       runner.registerMany(ALL_RULES);
+      runner.registerFactRules(ALL_FACT_RULES);
 
       const builtinYaml = await loadBuiltinYamlRules();
       runner.registerMany(builtinYaml);
@@ -139,16 +140,42 @@ export const reviewCommand = new Command('review')
       }
 
       report.findings = filtered;
+      // An abstention is a result of the scan like a finding is, so it answers
+      // to the same filters. It carries no category or severity of its own —
+      // both belong to the rule that abstained, and are read back from it.
+      const abstainingRules = new Map(ALL_FACT_RULES.map((rule) => [rule.id, rule]));
+      report.abstentions = report.abstentions.filter((abstention) => {
+        const rule = abstainingRules.get(abstention.rule_id);
+        if (!rule) return true;
 
-      report.summary.total_findings = report.findings.length;
-      report.summary.by_severity = {};
-      report.summary.by_category = {};
-      report.summary.by_status = {};
+        return (!ruleFilter || ruleFilter.has(rule.id))
+          && (!categoryFilter || categoryFilter.has(rule.category))
+          && (SEVERITY_RANK[config.rules[rule.id]?.severity ?? rule.severity] ?? 0) >= minRank;
+      });
+
+      const bySeverity: Record<string, number> = {};
+      const byCategory: Record<string, number> = {};
+      const byStatus: Record<string, number> = {};
+      const byConfidenceBand: Record<string, number> = {};
       for (const f of report.findings) {
-        report.summary.by_severity[f.severity] = (report.summary.by_severity[f.severity] ?? 0) + 1;
-        report.summary.by_category[f.category] = (report.summary.by_category[f.category] ?? 0) + 1;
-        report.summary.by_status[f.status] = (report.summary.by_status[f.status] ?? 0) + 1;
+        bySeverity[f.severity] = (bySeverity[f.severity] ?? 0) + 1;
+        byCategory[f.category] = (byCategory[f.category] ?? 0) + 1;
+        byStatus[f.status] = (byStatus[f.status] ?? 0) + 1;
+        byConfidenceBand[f.confidence_band] = (byConfidenceBand[f.confidence_band] ?? 0) + 1;
       }
+
+      // Counting once, from the lists as they ended up, is what keeps the
+      // summary from outliving the filtering that produced them. Rebuilt whole
+      // rather than spread over: a field carried across is a field that still
+      // describes findings the filter removed.
+      report.summary = {
+        total_findings: report.findings.length,
+        total_abstentions: report.abstentions.length,
+        by_severity: bySeverity,
+        by_category: byCategory,
+        by_status: byStatus,
+        by_confidence_band: byConfidenceBand,
+      };
 
       report.diff.new_findings = report.findings.filter((f) => f.status === 'new').map((f) => f.finding_id);
       report.diff.persistent_findings = report.findings.filter((f) => f.status === 'persistent').map((f) => f.finding_id);

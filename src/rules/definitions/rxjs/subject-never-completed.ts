@@ -11,7 +11,7 @@ export const subjectNeverCompletedRule: RuleDefinition = {
   principle: 'Uncompleted Subjects cause memory leaks in long-lived services',
   applicable_to: ['is_typescript'],
 
-  async run(file, config, cwd) {
+  async run(file, _config, cwd) {
     if (!file.path.endsWith('.ts')) return [];
 
     const source = await readSource(file.path, cwd);

@@ -11,7 +11,7 @@ export const giantTestRule: RuleDefinition = {
   principle: 'Long tests are hard to understand and maintain; split into focused tests',
   applicable_to: ['is_test', 'is_spec'],
 
-  async run(file, config, cwd) {
+  async run(file, _config, cwd) {
     if (!file.path.endsWith('.spec.ts') && !file.path.endsWith('.test.ts')) return [];
 
     const source = await readSource(file.path, cwd);

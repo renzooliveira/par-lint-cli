@@ -12,7 +12,7 @@ import { applySuppressions } from '../../engine/suppression.js';
 import { loadBaseline, filterByBaseline } from '../../engine/baseline.js';
 import { formatSarif } from '../formatters/sarif.js';
 import { formatJson } from '../formatters/json.js';
-import { ALL_RULES } from '../../rules/registry.js';
+import { ALL_RULES, ALL_FACT_RULES } from '../../rules/registry.js';
 import { loadCustomRules } from '../../engine/plugin-loader.js';
 import { loadBuiltinYamlRules } from '../../engine/yaml-loader.js';
 
@@ -69,6 +69,7 @@ export const ciCommand = new Command('ci')
       const categorized = categorizeFiles(files);
       const runner = new RuleRunner();
       runner.registerMany(ALL_RULES);
+      runner.registerFactRules(ALL_FACT_RULES);
 
       const builtinYaml = await loadBuiltinYamlRules();
       runner.registerMany(builtinYaml);

@@ -18,8 +18,9 @@ function makeReport(findings: Report['findings'], root = '/tmp'): Report {
     par_lint_version: '0.1.0',
     timestamp: '2026-04-26T00:00:00Z',
     project: { name: 'test', root, git_sha: '', git_branch: '' },
-    summary: { total_findings: findings.length, by_severity: {}, by_category: {}, by_confidence_band: {}, by_status: {} },
+    summary: { total_findings: findings.length, total_abstentions: 0, by_severity: {}, by_category: {}, by_confidence_band: {}, by_status: {} },
     findings,
+    abstentions: [],
     diff: { new_findings: [], resolved_findings: [], persistent_findings: [], stale_findings: [] },
     performance: { total_duration_ms: 100, by_tool: {}, cache_hit_rate: 0, files_analyzed: 5 },
   };
@@ -49,6 +50,62 @@ describe('formatClaudeContext', () => {
       by_fix_complexity: { S: 1 },
       files_affected: 1,
     });
+  });
+
+  // An abstention is not a finding: the rule looked and could not decide. Mixing
+  // the two would make a reader count a declared doubt as a detected problem.
+  it('reports abstentions in their own block, counted apart from issues', async () => {
+    const finding = createFinding({
+      rule_id: 'domain/primitive-obsession',
+      file: 'src/user.service.ts',
+      line: 10,
+      severity: 'info',
+      message: '4 primitive parameters',
+      source_principle: 'test',
+      category: 'domain',
+    });
+
+    const report = makeReport([finding]);
+    report.abstentions = [
+      {
+        rule_id: 'domain/primitive-obsession',
+        file: 'src/legacy.ts',
+        reason: 'unannotated_params',
+        detail: 'handle',
+      },
+    ];
+    report.summary.total_abstentions = 1;
+
+    const output = JSON.parse(await formatClaudeContext(report));
+
+    expect(output.abstentions).toEqual([
+      {
+        rule: 'domain/primitive-obsession',
+        file: 'src/legacy.ts',
+        reason: 'unannotated_params',
+        detail: 'handle',
+      },
+    ]);
+    expect(output.scan.abstentions).toBe(1);
+    expect(output.scan.issues).toBe(1);
+  });
+
+  // The format is read by a model, where every unused key costs tokens.
+  it('omits the abstentions block when no rule abstained', async () => {
+    const finding = createFinding({
+      rule_id: 'domain/law-of-demeter',
+      file: 'src/order.service.ts',
+      line: 3,
+      severity: 'info',
+      message: 'deep chain',
+      source_principle: 'test',
+      category: 'domain',
+    });
+
+    const output = JSON.parse(await formatClaudeContext(makeReport([finding])));
+
+    expect(output.abstentions).toBeUndefined();
+    expect(output.scan.abstentions).toBeUndefined();
   });
 
   it('maps findings to compact issues with sequential IDs', async () => {
@@ -95,7 +152,7 @@ describe('formatClaudeContext', () => {
         approach: 'Replace inner subscribe with switchMap',
         example: 'outer$.pipe(switchMap(x => inner$(x)))',
       },
-      confidence: 1.0,
+      confidence: 0.6,
     });
 
     expect(output.issues[1]).toMatchObject({
@@ -110,7 +167,7 @@ describe('formatClaudeContext', () => {
         approach: '',
         example: '',
       },
-      confidence: 1.0,
+      confidence: 0.6,
     });
   });
 

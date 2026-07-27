@@ -35,7 +35,7 @@ export const preferPureFunctionRule: RuleDefinition = {
   principle: 'Pure functions are easier to test, compose, and reason about',
   applicable_to: ['is_typescript'],
 
-  async run(file, config, cwd) {
+  async run(file, _config, cwd) {
     if (!file.path.endsWith('.ts') || file.path.endsWith('.spec.ts') || file.path.endsWith('.test.ts')) return [];
     if (SKIP_FILE_RE.test(file.path)) return [];
 

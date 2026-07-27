@@ -730,16 +730,269 @@ describe('compileYamlRule', () => {
     });
   });
 
+  describe('mode: related-file', () => {
+    function mockReadSourceByPath(map: Record<string, string>) {
+      mockReadSource.mockImplementation(async (filePath: string) => {
+        if (Object.prototype.hasOwnProperty.call(map, filePath)) return map[filePath]!;
+        throw new Error(`ENOENT: no such file, open '${filePath}'`);
+      });
+    }
+
+    const baseDoc = (relatedFile: object, overrides: Partial<YamlRuleDocument['rule']> = {}): YamlRuleDocument => ({
+      rule: {
+        id: 'test/related-file',
+        version: '1.0.0',
+        category: 'test',
+        severity: 'warning',
+        applicable_to: ['is_component'],
+        mode: 'related-file' as 'regex',
+        message_template: 'related file {related} violation',
+        fix_complexity: 'M',
+        related_file: relatedFile,
+        ...overrides,
+      } as YamlRuleDocument['rule'],
+    });
+
+    describe('validation', () => {
+      it('throws when related_file block is missing', () => {
+        const doc = baseDoc(undefined as unknown as object);
+        delete (doc.rule as unknown as Record<string, unknown>)['related_file'];
+        expect(() => compileYamlRule(doc)).toThrow(/related_file/);
+      });
+
+      it('throws when transform.from is missing', () => {
+        const doc = baseDoc({ transform: { to: '.spec.ts' }, must_exist: true });
+        expect(() => compileYamlRule(doc)).toThrow(/transform/);
+      });
+
+      it('throws when transform.to is empty', () => {
+        const doc = baseDoc({ transform: { from: '\\.ts$', to: '' }, must_exist: true });
+        expect(() => compileYamlRule(doc)).toThrow(/transform/);
+      });
+
+      it('throws when none of must_exist/must_contain/must_not_contain is provided', () => {
+        const doc = baseDoc({ transform: { from: '\\.component\\.ts$', to: '.component.spec.ts' } });
+        expect(() => compileYamlRule(doc)).toThrow(/must_exist.*must_contain.*must_not_contain/);
+      });
+
+      it('throws when must_exist is combined with must_contain', () => {
+        const doc = baseDoc({
+          transform: { from: '\\.component\\.ts$', to: '.component.spec.ts' },
+          must_exist: true,
+          must_contain: 'describe(',
+        });
+        expect(() => compileYamlRule(doc)).toThrow(/must_exist/);
+      });
+
+      it('throws when must_exist is combined with must_not_contain', () => {
+        const doc = baseDoc({
+          transform: { from: '\\.component\\.ts$', to: '.component.spec.ts' },
+          must_exist: true,
+          must_not_contain: 'xdescribe(',
+        });
+        expect(() => compileYamlRule(doc)).toThrow(/must_exist/);
+      });
+
+      it('throws when must_contain and must_not_contain are both provided', () => {
+        const doc = baseDoc({
+          transform: { from: '\\.component\\.ts$', to: '.component.spec.ts' },
+          must_contain: 'a',
+          must_not_contain: 'b',
+        });
+        expect(() => compileYamlRule(doc)).toThrow(/must_contain.*must_not_contain/);
+      });
+
+      it('throws when if_contains is combined with must_exist', () => {
+        const doc = baseDoc({
+          transform: { from: '\\.component\\.ts$', to: '.component.spec.ts' },
+          must_exist: true,
+          if_contains: 'standalone',
+        });
+        expect(() => compileYamlRule(doc)).toThrow(/if_contains/);
+      });
+
+      it('includes "related-file" in the unsupported-mode error message', () => {
+        const doc: YamlRuleDocument = {
+          rule: {
+            id: 'test/x',
+            version: '1.0.0',
+            category: 'test',
+            severity: 'warning',
+            applicable_to: ['is_typescript'],
+            mode: 'unknown' as 'regex',
+            message_template: 'msg',
+            fix_complexity: 'S',
+          },
+        };
+        expect(() => compileYamlRule(doc)).toThrow(/related-file/);
+      });
+    });
+
+    describe('execution', () => {
+      it('sets cross_file: true on the compiled RuleDefinition', () => {
+        const rule = compileYamlRule(baseDoc({
+          transform: { from: '\\.component\\.ts$', to: '.component.spec.ts' },
+          must_exist: true,
+        }));
+        expect(rule.cross_file).toBe(true);
+      });
+
+      it('skips silently when the transform does not match the file path', async () => {
+        const rule = compileYamlRule(baseDoc({
+          transform: { from: '\\.component\\.ts$', to: '.component.spec.ts' },
+          must_exist: true,
+        }));
+
+        const findings = await rule.run(makeFile('src/app.service.ts'), defaultConfig, '/tmp');
+        expect(findings).toHaveLength(0);
+        expect(mockReadSource).not.toHaveBeenCalled();
+      });
+
+      it('must_exist: produces a finding when the related file is missing', async () => {
+        const rule = compileYamlRule(baseDoc({
+          transform: { from: '\\.component\\.ts$', to: '.component.spec.ts' },
+          must_exist: true,
+        }, { suggested_fix: { kind: 'manual', description: 'Create {related}' } }));
+
+        mockReadSourceByPath({});
+
+        const findings = await rule.run(makeFile('src/x.component.ts'), defaultConfig, '/tmp');
+        expect(findings).toHaveLength(1);
+        expect(findings[0]!.file).toBe('src/x.component.ts');
+        expect(findings[0]!.line).toBe(1);
+        expect(findings[0]!.message).toBe('related file src/x.component.spec.ts violation');
+        expect(findings[0]!.suggested_fix).toEqual({ kind: 'manual', description: 'Create src/x.component.spec.ts' });
+        expect(findings[0]!.evidence_trail[0]!.tool).toBe('yaml-related-file');
+      });
+
+      it('must_exist: produces no finding when the related file exists', async () => {
+        const rule = compileYamlRule(baseDoc({
+          transform: { from: '\\.component\\.ts$', to: '.component.spec.ts' },
+          must_exist: true,
+        }));
+
+        mockReadSourceByPath({ 'src/x.component.spec.ts': 'describe("x", () => {});' });
+
+        const findings = await rule.run(makeFile('src/x.component.ts'), defaultConfig, '/tmp');
+        expect(findings).toHaveLength(0);
+      });
+
+      it('if_contains guard: blocks content check when current file does not match guard', async () => {
+        const rule = compileYamlRule(baseDoc({
+          transform: { from: '\\.component\\.ts$', to: '.component.spec.ts' },
+          if_contains: 'standalone: true',
+          must_contain: 'describe\\(',
+        }));
+
+        mockReadSourceByPath({ 'src/x.component.ts': '@Component({})\nexport class X {}' });
+
+        const findings = await rule.run(makeFile('src/x.component.ts'), defaultConfig, '/tmp');
+        expect(findings).toHaveLength(0);
+        expect(mockReadSource).toHaveBeenCalledWith('src/x.component.ts', '/tmp');
+        expect(mockReadSource).not.toHaveBeenCalledWith('src/x.component.spec.ts', '/tmp');
+      });
+
+      it('if_contains guard: allows content check when current file matches guard', async () => {
+        const rule = compileYamlRule(baseDoc({
+          transform: { from: '\\.component\\.ts$', to: '.component.spec.ts' },
+          if_contains: 'standalone: true',
+          must_contain: 'describe\\(',
+        }));
+
+        mockReadSourceByPath({
+          'src/x.component.ts': '@Component({ standalone: true })\nexport class X {}',
+          'src/x.component.spec.ts': 'describe("X", () => {});',
+        });
+
+        const findings = await rule.run(makeFile('src/x.component.ts'), defaultConfig, '/tmp');
+        expect(findings).toHaveLength(0);
+      });
+
+      it('must_contain: produces a finding when the related file does not match', async () => {
+        const rule = compileYamlRule(baseDoc({
+          transform: { from: '\\.component\\.ts$', to: '.component.spec.ts' },
+          must_contain: 'describe\\(',
+        }));
+
+        mockReadSourceByPath({ 'src/x.component.spec.ts': 'it("does nothing", () => {});' });
+
+        const findings = await rule.run(makeFile('src/x.component.ts'), defaultConfig, '/tmp');
+        expect(findings).toHaveLength(1);
+        expect(findings[0]!.message).toBe('related file src/x.component.spec.ts violation');
+      });
+
+      it('must_contain: produces no finding when the related file matches', async () => {
+        const rule = compileYamlRule(baseDoc({
+          transform: { from: '\\.component\\.ts$', to: '.component.spec.ts' },
+          must_contain: 'describe\\(',
+        }));
+
+        mockReadSourceByPath({ 'src/x.component.spec.ts': 'describe("X", () => {});' });
+
+        const findings = await rule.run(makeFile('src/x.component.ts'), defaultConfig, '/tmp');
+        expect(findings).toHaveLength(0);
+      });
+
+      it('must_not_contain: produces a finding when the related file matches', async () => {
+        const rule = compileYamlRule(baseDoc({
+          transform: { from: '\\.component\\.ts$', to: '.component.spec.ts' },
+          must_not_contain: 'xdescribe\\(',
+        }));
+
+        mockReadSourceByPath({ 'src/x.component.spec.ts': 'xdescribe("X", () => {});' });
+
+        const findings = await rule.run(makeFile('src/x.component.ts'), defaultConfig, '/tmp');
+        expect(findings).toHaveLength(1);
+      });
+
+      it('must_not_contain: produces no finding when the related file does not match', async () => {
+        const rule = compileYamlRule(baseDoc({
+          transform: { from: '\\.component\\.ts$', to: '.component.spec.ts' },
+          must_not_contain: 'xdescribe\\(',
+        }));
+
+        mockReadSourceByPath({ 'src/x.component.spec.ts': 'describe("X", () => {});' });
+
+        const findings = await rule.run(makeFile('src/x.component.ts'), defaultConfig, '/tmp');
+        expect(findings).toHaveLength(0);
+      });
+
+      it('content check: skips silently when the related file cannot be read', async () => {
+        const rule = compileYamlRule(baseDoc({
+          transform: { from: '\\.component\\.ts$', to: '.component.spec.ts' },
+          must_contain: 'describe\\(',
+        }));
+
+        mockReadSourceByPath({});
+
+        const findings = await rule.run(makeFile('src/x.component.ts'), defaultConfig, '/tmp');
+        expect(findings).toHaveLength(0);
+      });
+
+      it('interpolates {related} in the message template', async () => {
+        const rule = compileYamlRule(baseDoc({
+          transform: { from: '\\.component\\.ts$', to: '.component.spec.ts' },
+          must_exist: true,
+        }));
+
+        mockReadSourceByPath({});
+
+        const findings = await rule.run(makeFile('src/deep/x.component.ts'), defaultConfig, '/tmp');
+        expect(findings[0]!.message).toContain('src/deep/x.component.spec.ts');
+      });
+    });
+  });
+
   describe('loadYamlRules', () => {
     it('loads and compiles a real YAML rule file', async () => {
       const cwd = path.resolve(import.meta.dirname, '../..');
       const rules = await loadYamlRules(
-        ['rules/yaml/hygiene/console-log-in-production.yaml'],
+        ['rules/yaml/naming/interface-prefix.yaml'],
         cwd,
       );
 
       expect(rules).toHaveLength(1);
-      expect(rules[0]!.id).toBe('hygiene/console-log-in-production');
+      expect(rules[0]!.id).toBe('naming/interface-prefix');
       expect(rules[0]!.severity).toBe('warning');
       expect(typeof rules[0]!.run).toBe('function');
     });
@@ -752,15 +1005,15 @@ describe('compileYamlRule', () => {
     it('loads YAML rule that produces findings', async () => {
       const cwd = path.resolve(import.meta.dirname, '../..');
       const rules = await loadYamlRules(
-        ['rules/yaml/hygiene/console-log-in-production.yaml'],
+        ['rules/yaml/naming/interface-prefix.yaml'],
         cwd,
       );
       const rule = rules[0]!;
 
-      mockSource("console.log('test');\nconsole.error('ok');");
-      const findings = await rule.run(makeFile('src/app.ts'), defaultConfig, cwd);
+      mockSource('export interface IUser {}\nexport interface User {}');
+      const findings = await rule.run(makeFile('src/user.ts'), defaultConfig, cwd);
       expect(findings).toHaveLength(1);
-      expect(findings[0]!.message).toContain('console.log()');
+      expect(findings[0]!.message).toContain('IUser');
     });
   });
 });

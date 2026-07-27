@@ -40,6 +40,14 @@ export interface YamlFilePresenceConfig {
   guard_contains?: string;
 }
 
+export interface YamlRelatedFileConfig {
+  transform: { from: string; to: string };
+  must_exist?: boolean;
+  if_contains?: string;
+  must_contain?: string;
+  must_not_contain?: string;
+}
+
 export interface YamlRule {
   id: string;
   version: string;
@@ -50,11 +58,12 @@ export interface YamlRule {
   applicable_to: string[];
   exclude_patterns?: string[];
   skip_comments?: boolean;
-  mode: 'regex' | 'metric' | 'ast-grep' | 'file-presence';
+  mode: 'regex' | 'metric' | 'ast-grep' | 'file-presence' | 'related-file';
   regex?: YamlRegexConfig;
   metric?: YamlMetricConfig;
   ast_grep?: YamlAstGrepConfig;
   file_presence?: YamlFilePresenceConfig;
+  related_file?: YamlRelatedFileConfig;
   message_template: string;
   fix_complexity: string;
   suggested_fix?: YamlSuggestedFix;
@@ -401,6 +410,123 @@ function compileFilePresenceRule(rule: YamlRule): RuleDefinition {
   };
 }
 
+function interpolateRelated(template: string, relatedPath: string): string {
+  return template.replace(/\{related\}/g, relatedPath);
+}
+
+function compileRelatedFileRule(rule: YamlRule): RuleDefinition {
+  if (!rule.related_file) {
+    throw new Error(`YAML rule "${rule.id}": mode "related-file" requires a "related_file" block`);
+  }
+
+  const { transform, must_exist, if_contains, must_contain, must_not_contain } = rule.related_file;
+
+  if (!transform || !transform.from || !transform.to) {
+    throw new Error(`YAML rule "${rule.id}": "related_file" requires a "transform" block with non-empty "from" and "to"`);
+  }
+
+  const hasMustExist = must_exist === true;
+  const hasContain = typeof must_contain === 'string' && must_contain.length > 0;
+  const hasNotContain = typeof must_not_contain === 'string' && must_not_contain.length > 0;
+
+  if (!hasMustExist && !hasContain && !hasNotContain) {
+    throw new Error(`YAML rule "${rule.id}": "related_file" requires at least one of "must_exist", "must_contain" or "must_not_contain"`);
+  }
+  if (hasMustExist && (hasContain || hasNotContain)) {
+    throw new Error(`YAML rule "${rule.id}": "must_exist" cannot be combined with "must_contain" or "must_not_contain" — use a separate rule for each concern`);
+  }
+  if (hasContain && hasNotContain) {
+    throw new Error(`YAML rule "${rule.id}": "related_file" cannot have both "must_contain" and "must_not_contain"`);
+  }
+  if (if_contains && hasMustExist) {
+    throw new Error(`YAML rule "${rule.id}": "if_contains" cannot be combined with "must_exist" — the guard only applies to content checks`);
+  }
+
+  const fromRe = new RegExp(transform.from);
+  const guardRe = if_contains ? new RegExp(if_contains) : undefined;
+  const mustContainRe = hasContain ? new RegExp(must_contain!) : undefined;
+  const mustNotContainRe = hasNotContain ? new RegExp(must_not_contain!) : undefined;
+
+  return {
+    id: rule.id,
+    version: rule.version,
+    category: rule.category,
+    severity: rule.severity,
+    description: rule.description,
+    principle: rule.principle,
+    applicable_to: rule.applicable_to,
+    cross_file: true,
+
+    async run(
+      file: CategorizedFile,
+      _config: ParLintConfig,
+      cwd: string,
+    ): Promise<Finding[]> {
+      if (rule.exclude_patterns?.length && matchesExclude(file.path, rule.exclude_patterns)) {
+        return [];
+      }
+
+      if (!fromRe.test(file.path)) return [];
+      const relatedPath = file.path.replace(fromRe, transform.to);
+
+      if (guardRe) {
+        const currentSource = await readSource(file.path, cwd);
+        if (!guardRe.test(currentSource)) return [];
+      }
+
+      const message = interpolateRelated(rule.message_template, relatedPath);
+      const suggestedFix = rule.suggested_fix
+        ? { kind: rule.suggested_fix.kind, description: interpolateRelated(rule.suggested_fix.description, relatedPath) }
+        : undefined;
+
+      const buildFinding = (check: string, result: Record<string, unknown>): Finding => createFinding({
+        rule_id: rule.id,
+        file: file.path,
+        line: 1,
+        severity: rule.severity,
+        message,
+        source_principle: rule.principle ?? '',
+        category: rule.category,
+        fix_complexity: (rule.fix_complexity as 'S' | 'M' | 'L' | 'XL') ?? 'S',
+        suggested_fix: suggestedFix,
+        evidence_trail: [{
+          tool: 'yaml-related-file',
+          query: { transform, check, file: file.path, related: relatedPath },
+          result,
+          timestamp: new Date().toISOString(),
+          cache_hit: false,
+        }],
+      });
+
+      if (hasMustExist) {
+        try {
+          await readSource(relatedPath, cwd);
+          return [];
+        } catch {
+          return [buildFinding('must_exist', { relatedExists: false })];
+        }
+      }
+
+      let relatedSource: string;
+      try {
+        relatedSource = await readSource(relatedPath, cwd);
+      } catch {
+        return [];
+      }
+
+      if (hasContain) {
+        const matched = mustContainRe!.test(relatedSource);
+        if (matched) return [];
+        return [buildFinding('must_contain', { matched: false })];
+      }
+
+      const matched = mustNotContainRe!.test(relatedSource);
+      if (!matched) return [];
+      return [buildFinding('must_not_contain', { matched: true })];
+    },
+  };
+}
+
 export async function loadYamlRules(paths: string[], cwd: string): Promise<RuleDefinition[]> {
   const rules: RuleDefinition[] = [];
 
@@ -487,7 +613,9 @@ export function compileYamlRule(doc: YamlRuleDocument): RuleDefinition {
       return compileAstGrepRule(rule);
     case 'file-presence':
       return compileFilePresenceRule(rule);
+    case 'related-file':
+      return compileRelatedFileRule(rule);
     default:
-      throw new Error(`YAML rule "${rule.id}": unsupported mode "${rule.mode}". Supported: regex, metric, ast-grep, file-presence`);
+      throw new Error(`YAML rule "${rule.id}": unsupported mode "${rule.mode}". Supported: regex, metric, ast-grep, file-presence, related-file`);
   }
 }

@@ -22,6 +22,15 @@ describe('getChangedFiles', () => {
     expect(files).not.toContain('package.json');
   });
 
+  it('includes C# files, like the full scan does', () => {
+    mockedExec.mockReturnValue(Buffer.from(
+      'src/Application/OrderService.cs\nsrc/app/home.ts\n',
+    ));
+
+    const files = getChangedFiles('/fake');
+    expect(files).toContain('src/Application/OrderService.cs');
+  });
+
   it('excludes node_modules and test files', () => {
     mockedExec.mockReturnValue(Buffer.from(
       'node_modules/pkg/index.ts\nsrc/app/home.spec.ts\nsrc/app/home.test.ts\nsrc/app/real.ts\n',

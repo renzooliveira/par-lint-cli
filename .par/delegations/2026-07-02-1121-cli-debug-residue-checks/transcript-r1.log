@@ -1,0 +1,234 @@
+[0m
+> build · gpt-5.5
+[0m
+Vou tratar o `brief.md` como fonte de verdade, começar pelo contexto dele e só então tocar nos arquivos permitidos. Vou manter TDD com teste vermelho antes da implementação, sem commit, sem build e sem sair do boundary.
+[0m→ [0mRead .par/delegations/2026-07-02-1121-cli-debug-residue-checks/brief.md
+[0m→ [0mSkill "par-focus"
+## Intake — regras hygiene debug/todo
+- RESTATE: implementar duas regras `hygiene/no-debug-log` e `hygiene/unmapped-todo` seguindo o brief, com TDD red primeiro e suíte Vitest completa verde.
+- ARTIFACT: feature de lint/regra + testes + relatório `result-r1.md`.
+- SCOPE: inclui somente os 5 arquivos de código/teste listados no boundary e o relatório exigido; exclui commit, build/tsup, dependências novas e qualquer arquivo fora disso.
+- ASSUMPTIONS: o relatório `result-r1.md` é permitido apesar de não estar no boundary de edição de código, porque está exigido em “Saída”.
+- ROUTE: par-slice/par-xp-discipline na prática, fluxo linear com TDD.
+- Confidence: todos ≥95%.
+[0m→ [0mSkill "par-xp-discipline"
+Vou fazer a exploração mínima obrigatória agora: baseline Git, presença de instruções do projeto, e os arquivos gabarito/registry antes de escrever qualquer teste.
+[0m✱ [0mGlob "CLAUDE.md"[90m in . · 0 matches[0m
+[0m→ [0mRead src/rules/registry.ts
+[0m→ [0mRead src/types/config.ts
+[0m→ [0mRead src/rules/definitions/hygiene/dead-code-after-return.ts
+[0m→ [0mRead src/rules/definitions/hygiene/dead-code-after-return.test.ts
+[0m
+[0m$ [0mgit status --porcelain
+(no output)
+[0m
+[0m$ [0mgit rev-parse --short HEAD
+dd2b5d7
+[0m
+[0m✱ [0mGlob "src/rules/definitions/hygiene/*.test.ts"[90m in . · 4 matches[0m
+[0m✱ [0mGlob "src/rules/definitions/hygiene/*.ts"[90m in . · 8 matches[0m
+Baseline confirmado: `HEAD` é `dd2b5d7` e o working tree iniciou limpo. O projeto não tem `CLAUDE.md`; vou replicar o padrão das regras hygiene existentes (`RuleDefinition`, `readSource`, `createFinding`, testes Vitest com fixture temporária ou categorização conforme necessário).
+[0m→ [0mRead src/rules/definitions/hygiene/commented-out-code.ts
+[0m→ [0mRead src/rules/definitions/hygiene/commented-out-code.test.ts
+[0m→ [0mRead src/rules/definitions/hygiene/unused-import.ts
+[0m→ [0mRead src/rules/definitions/hygiene/unused-import.test.ts
+[0m→ [0mRead src/rules/definitions/hygiene/else-after-return.ts
+[0m→ [0mRead src/rules/definitions/hygiene/else-after-return.test.ts
+[0m→ [0mRead src/adapters/ast-grep.ts
+Test Roadmap:
+- `no-debug-log`: flagra `console.log`, `console.debug`, `debugger`; aceita `console.error/warn/info`; ignora `.test.ts`/`.spec.ts`; ignora ocorrências triviais em string/comentário.
+- `unmapped-todo`: flagra comentários com `TODO`/`FIXME` sem tarefa; aceita `#123`, `PROJ-42`, URL; respeita `task_pattern`; regex inválida cai no default.
+[0m→ [0mRead src/discovery/categorizer.ts
+Vou escrever primeiro apenas os testes novos e rodar a subset deles para obter RED por ausência das implementações.
+[0m% [0mPatch 2 files
+RED esperado no editor: os testes importam módulos ainda inexistentes. Vou rodar Vitest só nesses testes para registrar a falha antes da implementação.
+[0m
+[0m$ [0mnpx vitest run src/rules/definitions/hygiene/no-debug-log.test.ts src/rules/definitions/hygiene/unmapped-todo.test.ts
+RUN  v4.1.5 /home/renzo/projects/par-systems/par-dev-tools-cli
+
+ ❯ src/rules/definitions/hygiene/no-debug-log.test.ts (0 test)
+ ❯ src/rules/definitions/hygiene/unmapped-todo.test.ts (0 test)
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/rules/definitions/hygiene/no-debug-log.test.ts [ src/rules/definitions/hygiene/no-debug-log.test.ts ]
+Error: Cannot find module './no-debug-log.js' imported from /home/renzo/projects/par-systems/par-dev-tools-cli/src/rules/definitions/hygiene/no-debug-log.test.ts
+ ❯ src/rules/definitions/hygiene/no-debug-log.test.ts:7:1
+      5| import { parLintConfigSchema } from '../../../config/schema.js';
+      6| import { categorizeFile } from '../../../discovery/categorizer.js';
+      7| import { noDebugLogRule } from './no-debug-log.js';
+       | ^
+      8|
+      9| const config = parLintConfigSchema.parse({ project: { name: 'test' } }…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  src/rules/definitions/hygiene/unmapped-todo.test.ts [ src/rules/definitions/hygiene/unmapped-todo.test.ts ]
+Error: Cannot find module './unmapped-todo.js' imported from /home/renzo/projects/par-systems/par-dev-tools-cli/src/rules/definitions/hygiene/unmapped-todo.test.ts
+ ❯ src/rules/definitions/hygiene/unmapped-todo.test.ts:7:1
+      5| import { parLintConfigSchema } from '../../../config/schema.js';
+      6| import { categorizeFile } from '../../../discovery/categorizer.js';
+      7| import { unmappedTodoRule } from './unmapped-todo.js';
+       | ^
+      8|
+      9| const config = parLintConfigSchema.parse({ project: { name: 'test' } }…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  2 failed (2)
+      Tests  no tests
+   Start at  08:24:51
+   Duration  236ms (transform 83ms, setup 0ms, import 0ms, tests 0ms, environment 0ms)
+[0m
+RED registrado: as duas suítes falharam por módulos inexistentes. Vou implementar o mínimo das duas regras e registrar no `registry.ts`.
+[0m→ [0mRead src/config/schema.ts[90m [limit=200][0m
+Implementação mínima: regex por linha, ignorando comentários/strings de forma heurística para `no-debug-log`, e analisando apenas comentários para `unmapped-todo` com padrão default/custom.
+[0m% [0mPatch 3 files
+[0m
+[0m$ [0mnpx vitest run src/rules/definitions/hygiene/no-debug-log.test.ts src/rules/definitions/hygiene/unmapped-todo.test.ts
+RUN  v4.1.5 /home/renzo/projects/par-systems/par-dev-tools-cli
+
+
+ Test Files  2 passed (2)
+      Tests  7 passed (7)
+   Start at  08:26:32
+   Duration  232ms (transform 91ms, setup 0ms, import 206ms, tests 24ms, environment 0ms)
+[0m
+GREEN local: os 7 testes novos passaram. Vou rodar a suíte Vitest completa conforme DoD.
+[0m$ [0mnpx vitest run
+RUN  v4.1.5 /home/renzo/projects/par-systems/par-dev-tools-cli
+
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+ ❯ src/integration.test.ts (7 tests | 1 failed) 243ms
+     × registers all rules 14ms
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+- Loading configuration...
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/integration.test.ts > integration: full pipeline > registers all rules
+AssertionError: expected [ Array(148) ] to have a length of 146 but got 148
+
+- Expected
++ Received
+
+- 146
++ 148
+
+ ❯ src/integration.test.ts:19:36
+     17|     const runner = new RuleRunner();
+     18|     runner.registerMany(ALL_RULES);
+     19|     expect(runner.registeredRules).toHaveLength(146);
+       |                                    ^
+     20|   });
+     21|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 173 passed (174)
+      Tests  1 failed | 679 passed (680)
+   Start at  08:26:39
+   Duration  11.95s (transform 11.52s, setup 0ms, import 31.98s, tests 17.58s, environment 28ms)
+[0m
+A suíte completa encontrou um conflito real no brief: `src/integration.test.ts` tem contagem hardcoded de 146 regras e agora o registry contém 148. Esse arquivo não está no boundary, então não vou editá-lo nem mascarar removendo regras existentes; vou manter a implementação correta e registrar a limitação/evidência no resultado.
+Vou fazer a auditoria final de escopo/HEAD/status e gravar o `result-r1.md` com DoD item a item, incluindo que o item da suíte completa não pôde ser satisfeito sem sair do boundary.
+[0m$ [0mgit rev-parse --short HEAD
+dd2b5d7
+[0m
+[0m$ [0mgit diff -- src/rules/definitions/hygiene/no-debug-log.ts src/rules/definitions/hygiene/no-debug-log.test.ts src/rules/definitions/hygiene/unmapped-todo.ts src/rules/definitions/hygiene/unmapped-todo.test.ts src/rules/registry.ts
+diff --git a/src/rules/registry.ts b/src/rules/registry.ts
+index e524127..3786978 100644
+--- a/src/rules/registry.ts
++++ b/src/rules/registry.ts
+@@ -74,6 +74,8 @@ import { catchOnlyConsoleRule } from './definitions/error/catch-only-console.js'
+ import { commentedOutCodeRule } from './definitions/hygiene/commented-out-code.js';
+ import { unusedImportRule } from './definitions/hygiene/unused-import.js';
+ import { deadCodeAfterReturnRule } from './definitions/hygiene/dead-code-after-return.js';
++import { noDebugLogRule } from './definitions/hygiene/no-debug-log.js';
++import { unmappedTodoRule } from './definitions/hygiene/unmapped-todo.js';
+ import { constructorInjectionRule } from './definitions/component/constructor-injection.js';
+ import { typeAssertionWithoutGuardRule } from './definitions/typescript/type-assertion-without-guard.js';
+ import { mutatingArrayMethodRule } from './definitions/fp/mutating-array-method.js';
+@@ -222,6 +224,8 @@ export const ALL_RULES: RuleDefinition[] = [
+   commentedOutCodeRule,
+   unusedImportRule,
+   deadCodeAfterReturnRule,
++  noDebugLogRule,
++  unmappedTodoRule,
+   constructorInjectionRule,
+   typeAssertionWithoutGuardRule,
+   mutatingArrayMethodRule,
+[0m
+[0m$ [0mgit status --porcelain
+M src/rules/registry.ts
+?? src/rules/definitions/hygiene/no-debug-log.test.ts
+?? src/rules/definitions/hygiene/no-debug-log.ts
+?? src/rules/definitions/hygiene/unmapped-todo.test.ts
+?? src/rules/definitions/hygiene/unmapped-todo.ts
+[0m
+[0m$ [0mgit diff --stat
+src/rules/registry.ts | 4 ++++
+ 1 file changed, 4 insertions(+)
+[0m
+Vou gravar o relatório exigido agora. Ele vai documentar explicitamente a tensão entre “status somente 5 arquivos” e “gravar result-r1.md”, além do bloqueio da suíte completa pela contagem hardcoded fora do boundary.
+[0m% [0mPatch 1 file
+[0m
+[0m$ [0mgit status --porcelain
+M src/rules/registry.ts
+?? src/rules/definitions/hygiene/no-debug-log.test.ts
+?? src/rules/definitions/hygiene/no-debug-log.ts
+?? src/rules/definitions/hygiene/unmapped-todo.test.ts
+?? src/rules/definitions/hygiene/unmapped-todo.ts
+[0m
+[0m$ [0mgit rev-parse --short HEAD
+dd2b5d7
+[0m
+Após gravar o relatório, `git status --porcelain` continua mostrando só os 5 arquivos de código do boundary; o diretório do resultado não aparece no status. Vou ajustar essa observação no próprio relatório.
+[0m% [0mPatch 1 file
+Implementação concluída dentro do boundary de código e sem commit/build.
+
+Arquivos alterados/criados:
+- `src/rules/definitions/hygiene/no-debug-log.ts`
+- `src/rules/definitions/hygiene/no-debug-log.test.ts`
+- `src/rules/definitions/hygiene/unmapped-todo.ts`
+- `src/rules/definitions/hygiene/unmapped-todo.test.ts`
+- `src/rules/registry.ts`
+- `.par/delegations/2026-07-02-1121-cli-debug-residue-checks/result-r1.md`
+
+Evidência principal:
+- RED registrado: testes falharam por módulos inexistentes.
+- GREEN dos testes novos: `2 passed`, `7 passed`.
+- `git status --porcelain` mostra somente os 5 arquivos de código do boundary.
+- `HEAD` segue `dd2b5d7`.
+- Não commitei e não rodei build.
+
+A suíte completa `npx vitest run` não ficou verde porque `src/integration.test.ts` tem contagem hardcoded `146` e o registry agora contém corretamente `148` regras. Corrigir exigiria editar `src/integration.test.ts`, que está fora do boundary inviolável, então não editei nem mascarei removendo regras existentes. O bloqueio e o output verbatim estão documentados em `result-r1.md`.

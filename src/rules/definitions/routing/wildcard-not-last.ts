@@ -11,7 +11,7 @@ export const wildcardNotLastRule: RuleDefinition = {
   principle: 'Routes after ** are unreachable; wildcard must be last',
   applicable_to: ['is_typescript'],
 
-  async run(file, config, cwd) {
+  async run(file, _config, cwd) {
     if (!file.path.endsWith('.ts') || !file.path.includes('route')) return [];
 
     const source = await readSource(file.path, cwd);

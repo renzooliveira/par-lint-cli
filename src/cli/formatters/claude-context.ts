@@ -42,9 +42,18 @@ interface ClaudeContextGroupedIssue {
   occurrences: ClaudeContextOccurrence[];
 }
 
+interface ClaudeContextAbstention {
+  rule: string;
+  file: string;
+  reason: string;
+  detail?: string;
+}
+
 interface ClaudeContextScan {
   files: number;
   issues: number;
+  /** Absent when no rule abstained — an unused key costs tokens in a prompt. */
+  abstentions?: number;
   rules_v: string;
   by_category: Record<string, number>;
   by_severity: Record<string, number>;
@@ -60,6 +69,8 @@ interface ClaudeContextScan {
 interface ClaudeContextOutput {
   scan: ClaudeContextScan;
   issues: (ClaudeContextIssue | ClaudeContextGroupedIssue)[];
+  /** What a rule declined to judge, kept out of the issue list on purpose. */
+  abstentions?: ClaudeContextAbstention[];
 }
 
 export interface ClaudeContextOptions {
@@ -203,11 +214,14 @@ export async function formatClaudeContext(report: Report, options?: ClaudeContex
   let fIdx = 0;
   let gIdx = 0;
   for (const group of groupMap.values()) {
+    // Every group is seeded with one issue above, so the head always exists.
+    const first = group[0];
+    if (!first) continue;
+
     if (group.length === 1) {
-      group[0].id = `F${++fIdx}`;
-      issues.push(group[0]);
+      first.id = `F${++fIdx}`;
+      issues.push(first);
     } else {
-      const first = group[0];
       const file = first.loc.split(':').slice(0, -1).join(':');
       issues.push({
         id: `G${++gIdx}`,
@@ -231,6 +245,16 @@ export async function formatClaudeContext(report: Report, options?: ClaudeContex
     scan,
     issues,
   };
+
+  if (report.abstentions.length > 0) {
+    scan.abstentions = report.abstentions.length;
+    output.abstentions = report.abstentions.map((abstention) => ({
+      rule: abstention.rule_id,
+      file: abstention.file,
+      reason: abstention.reason,
+      ...(abstention.detail === undefined ? {} : { detail: abstention.detail }),
+    }));
+  }
 
   return JSON.stringify(output);
 }

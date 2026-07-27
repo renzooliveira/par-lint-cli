@@ -59,12 +59,12 @@ interface ClaudeContextOutput {
 
 describe('YAML Rules E2E', () => {
   describe('regex mode rules fire via CLI', () => {
-    it('detects console.log via hygiene/console-log-in-production', { timeout: 20000 }, () => {
-      const { stdout } = run(`review --target "${FIXTURE}" --json --no-cache --rule hygiene/console-log-in-production`);
+    it('detects console.log via hygiene/no-debug-log', { timeout: 20000 }, () => {
+      const { stdout } = run(`review --target "${FIXTURE}" --json --no-cache --rule hygiene/no-debug-log`);
       const report: Report = JSON.parse(stdout);
 
       expect(report.findings.length).toBeGreaterThanOrEqual(2);
-      expect(report.findings.every(f => f.rule_id === 'hygiene/console-log-in-production')).toBe(true);
+      expect(report.findings.every(f => f.rule_id === 'hygiene/no-debug-log')).toBe(true);
 
       const serviceFinding = report.findings.find(f => f.file.includes('app.service.ts'));
       expect(serviceFinding).toBeDefined();
@@ -118,6 +118,26 @@ describe('YAML Rules E2E', () => {
 
       const serviceFinding = report.findings.find(f => f.file.includes('app.service.ts'));
       expect(serviceFinding).toBeUndefined();
+    });
+  });
+
+  describe('related-file mode rules fire via CLI', () => {
+    it('flags a component missing its spec via custom/component-missing-spec', { timeout: 20000 }, () => {
+      const { stdout } = run(`review --target "${FIXTURE}" --json --no-cache --rule custom/component-missing-spec`);
+      const report: Report = JSON.parse(stdout);
+
+      const noSpecFinding = report.findings.find(f => f.file.includes('no-spec.component.ts'));
+      expect(noSpecFinding).toBeDefined();
+      expect(noSpecFinding!.line).toBe(1);
+      expect(noSpecFinding!.message).toContain('no-spec.component.spec.ts');
+    });
+
+    it('does not flag a component that already has a matching spec', { timeout: 20000 }, () => {
+      const { stdout } = run(`review --target "${FIXTURE}" --json --no-cache --rule custom/component-missing-spec`);
+      const report: Report = JSON.parse(stdout);
+
+      const hasSpecFinding = report.findings.find(f => f.file.includes('has-spec.component.ts'));
+      expect(hasSpecFinding).toBeUndefined();
     });
   });
 

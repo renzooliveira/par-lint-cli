@@ -1,5 +1,25 @@
 import { createHash } from 'node:crypto';
-import type { Finding, Severity, FixComplexity } from '../types/finding.js';
+import type {
+  ConfidenceBand,
+  EvidenceClass,
+  Finding,
+  Severity,
+  FixComplexity,
+} from '../types/finding.js';
+
+/**
+ * Bump whenever the shape or the derivation of a Finding changes. It keys the
+ * cache alongside the rule set, so a cached finding produced by an older
+ * derivation is discarded on upgrade instead of being served verbatim.
+ */
+export const FINDINGS_SCHEMA_VERSION = '2';
+
+export const EVIDENCE_TIERS: Record<EvidenceClass, { confidence: number; band: ConfidenceBand }> = {
+  arithmetic: { confidence: 1.0, band: 'confident_positive' },
+  structural: { confidence: 0.9, band: 'confident_positive' },
+  heuristic: { confidence: 0.6, band: 'uncertain' },
+  candidate: { confidence: 0.35, band: 'uncertain' },
+};
 
 export interface CreateFindingInput {
   rule_id: string;
@@ -10,6 +30,7 @@ export interface CreateFindingInput {
   end_line?: number;
   end_column?: number;
   severity: Severity;
+  evidence_class?: EvidenceClass;
   fix_complexity?: FixComplexity;
   message: string;
   source_principle: string;
@@ -25,6 +46,7 @@ export function createFindingId(ruleId: string, file: string, line: number, cont
 
 export function createFinding(input: CreateFindingInput): Finding {
   const now = new Date().toISOString();
+  const tier = EVIDENCE_TIERS[input.evidence_class ?? 'heuristic'];
   return {
     finding_id: createFindingId(input.rule_id, input.file, input.line),
     rule_id: input.rule_id,
@@ -37,8 +59,8 @@ export function createFinding(input: CreateFindingInput): Finding {
     end_column: input.end_column,
 
     severity: input.severity,
-    confidence: 1.0,
-    confidence_band: 'confident_positive',
+    confidence: tier.confidence,
+    confidence_band: tier.band,
     fix_complexity: input.fix_complexity ?? 'S',
 
     message: input.message,
