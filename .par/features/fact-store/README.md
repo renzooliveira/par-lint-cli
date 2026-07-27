@@ -426,8 +426,8 @@ Próxima da fila: `middle-man`.
 
 Era uma `RuleDefinition` com dois regexes: um reconhecia método pela assinatura em UMA linha, o outro
 reconhecia delegação por `return this.x.y(`. Virou `FactRule` lendo `functions` + `refs` + `params` +
-`fields`. Foi **a migração mais cara da fase até aqui — sete REJECTs seguidos (r16 a r22)** — e a
-razão é a mesma nas sete: a pergunta "este método é um repasse puro?" tem uma cauda longa de formas
+`fields`. Foi **a migração mais cara da fase até aqui — oito REJECTs seguidos (r16 a r23)** — e a
+razão é a mesma nas oito: a pergunta "este método é um repasse puro?" tem uma cauda longa de formas
 em que o TypeScript escreve trabalho próprio, e cada rodada revelou outra camada dela. As três
 rodadas do meio mostraram a segunda cara do problema: **a correção de uma rodada é a fonte dos
 achados da seguinte**, sempre por ser aplicada em um só dos caminhos que precisavam dela.
@@ -534,15 +534,41 @@ segue sendo a atribuição que este fato existe para registrar — sem ele, ler 
 declaração silenciaria justamente o caso contado. O teste entrou junto, e agora os dois mutantes
 (guarda da palavra-chave e descida no `await`) morrem.
 
-**Estado ao fim da regra:** 866 testes (2 skipped), typecheck em 0, self-scan em 0 issues. Validação
+**A r23 devolveu REJECT com 2 MAJOR + 1 MINOR — e é a terceira rodada seguida em que o achado nasce
+da correção da anterior.** O MAJOR que procede é o `sequence_expression`: uma declaração que segura
+vários recursos, `using first = make(), service = make()`, é escrita como **uma sequência**, e a
+sonda mostrou o detalhe que decide o desenho — **a gramática põe a palavra-chave só no primeiro
+declarador**, de modo que todos os seguintes são indistinguíveis de uma atribuição comum. Descer na
+sequência testando o token em cada filho pegaria `first` e perderia exatamente `service`, que é o
+caso do defeito. O que faz dos demais declarações é o statement que o primeiro abre. Fechou em
+`92aa4b8`, junto com o MINOR.
+
+**O MINOR eram dois mutantes vivos**, ambos confirmados sobrevivendo à suíte inteira antes de
+qualquer correção: remover a guarda de `expression_statement` — que faria um recurso declarado na
+cabeça de um `for` sombrear o nome também **depois** do loop, quando ele já é do bloco de novo — e
+devolver o par em vez do lado esquerdo, que tomaria como declarado o nome que o inicializador apenas
+*lê*. Entraram duas âncoras, e hoje morrem os cinco mutantes das decisões do helper.
+
+**Achado recusado no escopo, não no fato — `for (using item of items)`.** O revisor mediu certo:
+essa forma compila com `tsc --strict` e sai com `branchCount: 0` onde `for (const item of items)`
+sai com 1. Mas **não é defeito deste diff, e não é corrigível lendo a árvore**. Esta gramática não
+parseia a construção: o `for` inteiro vira um nó **`ERROR`**, com o corpo esparramado nele, sem
+`for_in_statement` nenhum para contar. Medido nos dois lados — `a848873` (antes da 1ª correção do
+`using`) e `HEAD` produzem `branchCount: 0` **idêntico** para o mesmo fixture. É a mesma família da
+limitação já declarada de `using` como identificador ou parâmetro, que também gera árvore com
+`ERROR`. Reconhecer um `for` dentro de um `ERROR` exigiria casar forma sobre texto quebrado — o
+padrão que a fase 4 existe para eliminar, não para introduzir.
+
+**Estado ao fim da regra:** 870 testes (2 skipped), typecheck em 0, self-scan em 0 issues. Validação
 fim-a-fim pela CLI sobre as fixtures do revisor, repetida após a r20 e de novo após a r21: os
 **5 falsos positivos seguem sumidos** e os **2 falsos negativos seguem detectados**.
 
-**Dívida declarada, e ela cresceu de novo:** a régua completa de `src/` está em **357** contra o
-baseline **341** de `f58b54c` — **+16**, todos abaixo de `error` (o self-scan bloqueante segue em 0).
-O único achado somado pela r22 é `functional/prefer-readonly-parameter` sobre `resourceBindingIn`, a
-25ª ocorrência da mesma regra no arquivo: todos os helpers recebem o nó do mesmo jeito, e marcar só o
-novo o faria o único destoante entre os 25.
+**Dívida declarada, e ela cresceu de novo:** a régua completa de `src/` está em **358** contra o
+baseline **341** de `f58b54c` — **+17**, todos abaixo de `error` (o self-scan bloqueante segue em 0).
+Os achados somados pelas r22 e r23 são ambos `functional/prefer-readonly-parameter`, sobre
+`resourceBindingsIn` e `declaratorAssignment` — 24 → 26 ocorrências da mesma regra no arquivo. Todos
+os helpers recebem o nó do mesmo jeito, e marcar só os novos os faria os únicos destoantes entre 26.
+O revisor da r23 examinou e concordou com a decisão.
 O `walk` foi de 95 para **118 linhas** e `extract-typescript.ts` de 562 para **mais de 720**, com
 `arch/god-file` acusando tanto as linhas quanto a contagem de funções — que subiu de novo nesta
 rodada, com `patternNames`. Refatorar o `walk` exige mandato próprio e já foi adiado **três** rodadas;
