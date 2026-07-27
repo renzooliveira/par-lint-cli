@@ -792,22 +792,42 @@ function recordRef(node: AstNode, nodeKind: string, scope: Scope, state: State):
   if (ref) state.tables.refs.push(ref);
 }
 
-function walk(node: AstNode, scope: Scope, state: State): void {
-  const nodeKind = kindOf(node);
-  // The class lends its id one level down, to whatever its own body declares, and
-  // no further: an object literal writes its methods with the same node a class
-  // body does, so an owner that survived any other boundary would have a class
-  // claiming members it never declared.
+/**
+ * The scope the children are walked under. What the walk knows is either
+ * carried down, dropped at the boundary that ends it, or replaced by what this
+ * node has just declared.
+ */
+function scopeForChildren(
+  node: AstNode,
+  nodeKind: string,
+  scope: Scope,
+  functionId: string | null,
+  classId: string | null,
+): Scope {
   const baseKind = FUNCTION_KINDS.get(nodeKind);
-  const next: Scope = {
+
+  return {
     ...scope,
-    // The binding name reaches only what the declarator directly holds, except
-    // through syntax that wraps an expression without changing the subject it
-    // denotes: a cast or a pair of parentheses around an arrow leaves it the
-    // same function the const named, so dropping the hint there would report as
-    // anonymous something the source does name.
-    hint: TRANSPARENT_KINDS.has(nodeKind) ? scope.hint : null,
-    owner: nodeKind === 'class_body' ? scope.owner : null,
+    // A declarator lends its binding name to the anonymous function it holds, so
+    // the arrow is named after the const rather than reported as anonymous.
+    // Anywhere else the name reaches only what the declarator directly holds,
+    // except through syntax that wraps an expression without changing the
+    // subject it denotes: a cast or a pair of parentheses around an arrow leaves
+    // it the same function the const named, so dropping the hint there would
+    // report as anonymous something the source does name.
+    hint:
+      nodeKind === 'variable_declarator'
+        ? (node.field('name')?.text() ?? null)
+        : TRANSPARENT_KINDS.has(nodeKind)
+          ? scope.hint
+          : null,
+    // The class lends its id one level down, to whatever its own body declares,
+    // and no further: an object literal writes its methods with the same node a
+    // class body does, so an owner that survived any other boundary would have a
+    // class claiming members it never declared.
+    owner: classId ?? (nodeKind === 'class_body' ? scope.owner : null),
+    enclosingClass: classId ?? scope.enclosingClass,
+    functionId: functionId ?? scope.functionId,
     // A function starts out having decided nothing: the decisions taken to
     // reach it are not decisions its own body takes.
     decided: !baseKind && (scope.decided || isBranch(node, nodeKind)),
@@ -822,30 +842,26 @@ function walk(node: AstNode, scope: Scope, state: State): void {
         ? new Set([...scope.shadowed, ...namesDeclaredIn(node)])
         : scope.shadowed,
   };
+}
+
+/**
+ * Every fact this node states, then the same walk over what it holds. The
+ * recursion comes last because a record may mark the tree for the ones below it
+ * to read: an outer member folds the chain under it, and a call marks the
+ * callee the member below will ask about.
+ */
+function walk(node: AstNode, scope: Scope, state: State): void {
+  const nodeKind = kindOf(node);
+
   const functionId = declareFunction(node, nodeKind, scope, state);
-  if (functionId) next.functionId = functionId;
-
   const classId = declareClass(node, nodeKind, scope, state);
-  if (classId) {
-    next.owner = classId;
-    next.enclosingClass = classId;
-  }
-
   recordField(node, nodeKind, scope, state);
-
   recordBranch(node, nodeKind, scope, state);
-
   recordStoredParameter(node, nodeKind, scope, state);
-
   recordCalls(node, nodeKind, scope, state);
-
   recordRef(node, nodeKind, scope, state);
 
-  // A declarator lends its binding name to the anonymous function it holds, so
-  // the arrow is named after the const rather than reported as anonymous.
-  if (nodeKind === 'variable_declarator') {
-    next.hint = node.field('name')?.text() ?? null;
-  }
+  const next = scopeForChildren(node, nodeKind, scope, functionId, classId);
 
   for (const child of node.children()) {
     walk(child, next, state);
