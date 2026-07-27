@@ -13,6 +13,7 @@ export type FileTag =
   | 'is_template'
   | 'is_style'
   | 'is_typescript'
+  | 'is_csharp'
   | 'is_html'
   | 'is_scss'
   | 'is_spec'
@@ -38,6 +39,7 @@ const TAG_RULES: TagRule[] = [
   { tag: 'is_template', test: (f) => f.endsWith('.component.html') || f.endsWith('.page.html') },
   { tag: 'is_style', test: (f) => /\.(scss|css)$/.test(f) },
   { tag: 'is_typescript', test: (f) => f.endsWith('.ts') },
+  { tag: 'is_csharp', test: (f) => f.endsWith('.cs') },
   { tag: 'is_html', test: (f) => f.endsWith('.html') },
   { tag: 'is_scss', test: (f) => f.endsWith('.scss') },
   { tag: 'is_spec', test: (f) => f.endsWith('.spec.ts') },

@@ -42,6 +42,12 @@ describe('categorizeFile', () => {
     const result = categorizeFile('src/app/pipes/date-format.pipe.ts');
     expect(result.tags).toContain('is_pipe');
   });
+
+  it('tags csharp', () => {
+    const result = categorizeFile('src/Application/OrderService.cs');
+    expect(result.tags).toContain('is_csharp');
+    expect(result.tags).not.toContain('is_typescript');
+  });
 });
 
 describe('categorizeFiles', () => {

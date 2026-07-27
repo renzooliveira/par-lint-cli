@@ -4,13 +4,14 @@ import { watch } from 'node:fs';
 import chalk from 'chalk';
 import { loadConfig } from '../../config/loader.js';
 import { categorizeFiles } from '../../discovery/categorizer.js';
+import { SOURCE_EXTENSIONS } from '../../discovery/scanner.js';
 import { RuleRunner } from '../../engine/runner.js';
 import { formatConsole } from '../formatters/console.js';
 import { ALL_RULES, ALL_FACT_RULES } from '../../rules/registry.js';
 import { loadCustomRules } from '../../engine/plugin-loader.js';
 import { loadBuiltinYamlRules } from '../../engine/yaml-loader.js';
 
-const WATCH_EXTENSIONS = new Set(['.ts', '.html', '.scss', '.css']);
+const WATCH_EXTENSIONS = new Set(SOURCE_EXTENSIONS.map((ext) => `.${ext}`));
 const IGNORE_DIRS = new Set(['node_modules', 'dist', 'build', '.par-lint', 'coverage']);
 const CONFIG_FILES = new Set([
   'par-lint.config.yaml', 'par-lint.config.yml', 'par-lint.config.json',
