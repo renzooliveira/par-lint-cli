@@ -583,8 +583,13 @@ function walk(node: AstNode, scope: Scope, state: State): void {
     // reach it are not decisions its own body takes.
     decided: !baseKind && (scope.decided || isBranch(node, nodeKind)),
     inSignature: !baseKind && (scope.inSignature || nodeKind === SIGNATURE_KIND),
-    shadowed:
-      nodeKind === BLOCK_KIND
+    // A function writes its own parameters, so a name a surrounding block took
+    // over is bound again in here and means the parameter once more. What the
+    // set describes is a collision with the parameters of the function being
+    // walked, and those are the ones the function about to open declares.
+    shadowed: baseKind
+      ? new Set<string>()
+      : nodeKind === BLOCK_KIND
         ? new Set([...scope.shadowed, ...namesDeclaredIn(node)])
         : scope.shadowed,
   };

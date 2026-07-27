@@ -484,6 +484,21 @@ describe('facts/extract-typescript params', () => {
     expect(store.params).toMatchObject([{ name: 'service', assignedTo: [] }]);
   });
 
+  // A name taken over outside is not taken over inside: a function that writes
+  // the name as its own parameter binds it again, and the local it shadowed
+  // never reached in here. Carrying the shadow across would cost the closure the
+  // collaborator it was plainly handed.
+  it('lets a closure parameter rebind a name a surrounding block took over', async () => {
+    const store = await extract(
+      `class A {\n  private svc: S;\n  constructor(own: S) {\n    {\n      const service = buildOwn();\n      this.run((service: S) => {\n        this.svc = service;\n      });\n    }\n  }\n}\n`,
+    );
+
+    expect(store.params).toMatchObject([
+      { name: 'own', assignedTo: [] },
+      { name: 'service', assignedTo: ['svc'] },
+    ]);
+  });
+
   // `??=` keeps the parameter only when the member is empty, so it states no
   // more than an assignment under an `if` does. Both are left unrecorded rather
   // than asserted, which costs a member the class may well have been handed.
