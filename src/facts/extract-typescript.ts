@@ -822,9 +822,9 @@ function scopeForChildren(
           ? scope.hint
           : null,
     // The class lends its id one level down, to whatever its own body declares,
-    // and no further: an object literal writes its methods with the same node a
-    // class body does, so an owner that survived any other boundary would have a
-    // class claiming members it never declared.
+    // and no further: an object literal writes its methods with the same node
+    // that a class body does, so an owner surviving any other boundary would
+    // leave a class claiming members it never declared.
     owner: classId ?? (nodeKind === 'class_body' ? scope.owner : null),
     enclosingClass: classId ?? scope.enclosingClass,
     functionId: functionId ?? scope.functionId,
