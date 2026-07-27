@@ -46,6 +46,12 @@ const PARAMETER_KINDS = new Set(['required_parameter', 'optional_parameter']);
 /** The node holding what a function is handed, as opposed to what it does. */
 const SIGNATURE_KIND = 'formal_parameters';
 
+/** The node that scopes the names declared inside it. */
+const BLOCK_KIND = 'statement_block';
+
+/** Statements that introduce a name for the block they are written in. */
+const DECLARATION_KINDS = new Set(['lexical_declaration', 'variable_declaration']);
+
 /**
  * Nodes where control takes one path or another. A `switch` is counted by its
  * cases rather than by the statement, since the statement itself chooses
@@ -368,6 +374,13 @@ interface Scope {
    * since a closure sitting in a default still has a body of its own.
    */
   inSignature: boolean;
+  /**
+   * Names a local declaration has taken over where the walk currently is. A
+   * local takes the name over only inside the block that declares it, so this
+   * travels down rather than covering the whole function: a block further down
+   * is somewhere an assignment above it never was.
+   */
+  shadowed: ReadonlySet<string>;
 }
 
 interface State {
@@ -393,14 +406,24 @@ interface State {
    * decisions instead of charging them to the method that declares it.
    */
   branches: Map<string, number>;
-  /**
-   * Names each function declares for itself. A local declaration takes the name
-   * over from the parameter, so an assignment mentioning it is not the
-   * parameter being kept.
-   */
-  shadowed: Map<string, Set<string>>;
   /** Parameter each name in a function binds to, keyed `functionId:name`. */
   bound: Map<string, ParamFact>;
+}
+
+/**
+ * Names a block declares for itself. Only what the block writes directly counts:
+ * a declaration further in belongs to the block that holds it, which is where
+ * the name is taken over and nowhere else.
+ */
+function namesDeclaredIn(node: AstNode): string[] {
+  return namedChildren(node)
+    .filter((child) => DECLARATION_KINDS.has(kindOf(child)))
+    .flatMap((declaration) => namedChildren(declaration))
+    .filter((declarator) => kindOf(declarator) === 'variable_declarator')
+    .flatMap((declarator) => {
+      const name = declarator.field('name');
+      return name ? [name.text()] : [];
+    });
 }
 
 /** Whether the node is a point where control takes one path or another. */
@@ -541,6 +564,10 @@ function walk(node: AstNode, scope: Scope, state: State): void {
     // reach it are not decisions its own body takes.
     decided: !baseKind && (scope.decided || isBranch(node, nodeKind)),
     inSignature: !baseKind && (scope.inSignature || nodeKind === SIGNATURE_KIND),
+    shadowed:
+      nodeKind === BLOCK_KIND
+        ? new Set([...scope.shadowed, ...namesDeclaredIn(node)])
+        : scope.shadowed,
   };
   if (baseKind) {
     const kind = nodeKind === METHOD_KIND ? methodKindOf(node) : baseKind;
@@ -595,18 +622,9 @@ function walk(node: AstNode, scope: Scope, state: State): void {
     state.branches.set(scope.functionId, (state.branches.get(scope.functionId) ?? 0) + 1);
   }
 
-  if (nodeKind === 'variable_declarator' && scope.functionId) {
-    const declared = node.field('name')?.text();
-    if (declared) {
-      const names = state.shadowed.get(scope.functionId) ?? new Set<string>();
-      names.add(declared);
-      state.shadowed.set(scope.functionId, names);
-    }
-  }
-
   if (nodeKind === 'assignment_expression' && scope.functionId && !scope.decided) {
     const stored = storedParameter(node);
-    if (stored) {
+    if (stored && !scope.shadowed.has(stored.param)) {
       const byName = state.stored.get(scope.functionId) ?? new Map<string, string[]>();
       byName.set(stored.param, [...(byName.get(stored.param) ?? []), stored.member]);
       state.stored.set(scope.functionId, byName);
@@ -642,7 +660,6 @@ export async function extractTypescriptFacts(filePath: string, cwd: string): Pro
 
   const stored = new Map<string, Map<string, string[]>>();
   const branches = new Map<string, number>();
-  const shadowed = new Map<string, Set<string>>();
   const bound = new Map<string, ParamFact>();
 
   if (root) {
@@ -655,8 +672,9 @@ export async function extractTypescriptFacts(filePath: string, cwd: string): Pro
         functionId: null,
         decided: false,
         inSignature: false,
+        shadowed: new Set(),
       },
-      { tables, consumed: new Set(), invoked: new Set(), stored, branches, shadowed, bound },
+      { tables, consumed: new Set(), invoked: new Set(), stored, branches, bound },
     );
 
     // One parameter may fill several members: taken apart it hands in one per
@@ -666,7 +684,7 @@ export async function extractTypescriptFacts(filePath: string, cwd: string): Pro
     for (const [functionId, byName] of stored) {
       for (const [name, members] of byName) {
         const param = bound.get(`${functionId}:${name}`);
-        if (!param || shadowed.get(functionId)?.has(name)) continue;
+        if (!param) continue;
 
         param.assignedTo = [...new Set([...param.assignedTo, ...members])];
       }

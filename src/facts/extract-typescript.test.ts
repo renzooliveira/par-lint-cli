@@ -392,6 +392,25 @@ describe('facts/extract-typescript params', () => {
     expect(store.params).toMatchObject([{ assignedTo: ['reader', 'writer'] }]);
   });
 
+  // A local takes the name over only where it is in scope. A block further down
+  // is somewhere the assignment above never was, so letting it reach backwards
+  // costs a collaborator the constructor plainly kept.
+  it('keeps an assignment a local in a later block never reached', async () => {
+    const store = await extract(
+      `class A {\n  private svc: S;\n  constructor(service: S) {\n    this.svc = service;\n    {\n      const service = buildOwn();\n      consume(service);\n    }\n  }\n}\n`,
+    );
+
+    expect(store.params).toMatchObject([{ name: 'service', assignedTo: ['svc'] }]);
+  });
+
+  it('drops an assignment written inside the block that takes the name over', async () => {
+    const store = await extract(
+      `class A {\n  private svc: S;\n  constructor(service: S) {\n    {\n      const service = buildOwn();\n      this.svc = service;\n    }\n  }\n}\n`,
+    );
+
+    expect(store.params).toMatchObject([{ name: 'service', assignedTo: [] }]);
+  });
+
   // `??=` keeps the parameter only when the member is empty, so it states no
   // more than an assignment under an `if` does. Both are left unrecorded rather
   // than asserted, which costs a member the class may well have been handed.
