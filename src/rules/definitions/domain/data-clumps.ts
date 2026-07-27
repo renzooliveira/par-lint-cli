@@ -1,4 +1,5 @@
 import type { FactRule } from '../../../facts/rule.js';
+import { ANONYMOUS_FUNCTION } from '../../../facts/schema.js';
 import { createFinding } from '../../../engine/finding.js';
 
 const DEFAULT_MIN_PARAMS = 3;
@@ -34,11 +35,12 @@ export const dataClumpsRule: FactRule = {
     const clumps = new Map<string, Clump>();
 
     for (const fn of store.functions) {
-      // A lambda is written where it is used, so a repeated parameter list in two
-      // callbacks is the shape of the callback contract rather than data of the
-      // domain travelling together. Widening the rule to reach them is a policy
-      // change of its own, not something a migration decides on the way past.
-      if (fn.kind === 'lambda') continue;
+      // A callback is written where it is passed, so a repeated parameter list in
+      // two of them is the shape of the callback contract rather than data of the
+      // domain travelling together. What separates the two is the name: a lambda
+      // a binding names is a function of the domain like any other, and skipping
+      // every lambda would hide the clumps those carry.
+      if (fn.kind === 'lambda' && fn.name === ANONYMOUS_FUNCTION) continue;
 
       // Sorted so that the same group written in a different order is the same
       // group: what repeats is the data travelling together, not the sequence.

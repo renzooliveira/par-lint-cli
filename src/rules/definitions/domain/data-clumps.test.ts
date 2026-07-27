@@ -94,6 +94,17 @@ describe('domain/data-clumps', () => {
     expect(findings[1]!.message).toContain('(w, x, y, z)');
   });
 
+  it('counts a lambda the source gives a name', async () => {
+    const { findings } = await evaluateSource([
+      'export const create = async (userId: string, productId: string, quantity: number) => userId;',
+      'export const update = async (userId: string, productId: string, quantity: number) => quantity;',
+    ].join('\n'));
+
+    expect(findings).toHaveLength(1);
+    expect(findings[0]!.message).toContain('create');
+    expect(findings[0]!.message).toContain('update');
+  });
+
   it('ignores anonymous lambdas', async () => {
     const { findings } = await evaluateSource([
       'export const handlers = [',
