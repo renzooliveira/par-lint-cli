@@ -75,6 +75,9 @@ const BINDING_PATTERNS = new Set(['object_pattern', 'array_pattern']);
 /** Nodes inside a pattern that bind a name, as opposed to naming a property read. */
 const BINDING_NAME_KINDS = new Set(['identifier', 'shorthand_property_identifier_pattern']);
 
+/** Pattern nodes that pair a binding with the value to fall back to. */
+const DEFAULTED_PATTERNS = new Set(['object_assignment_pattern', 'assignment_pattern']);
+
 /** Modifiers that make a parameter declare the member it fills, with no assignment written. */
 const PROPERTY_MODIFIERS = new Set(['accessibility_modifier', 'readonly', 'override_modifier']);
 
@@ -203,7 +206,9 @@ function toParamFact(node: AstNode, functionId: string, position: number): Param
  * signature that takes its collaborators apart introduces the names inside the
  * pattern instead — and those are what the body's assignments mention. The key
  * of a renamed property is not one of them: it names the field read, not the
- * binding bound.
+ * binding bound. Neither is what a default falls back to: that is a value the
+ * signature reaches for, and reading it as a binding would credit the parameter
+ * for whatever the body does with it.
  */
 function bindingNamesOf(node: AstNode): string[] {
   const pattern = node.field('pattern');
@@ -213,7 +218,8 @@ function bindingNamesOf(node: AstNode): string[] {
   const names: string[] = [];
   const collect = (current: AstNode): void => {
     if (BINDING_NAME_KINDS.has(kindOf(current))) names.push(current.text());
-    for (const child of current.children()) collect(child);
+    const bound = DEFAULTED_PATTERNS.has(kindOf(current)) ? [current.field('left')] : current.children();
+    for (const child of bound) if (child) collect(child);
   };
   collect(pattern);
 

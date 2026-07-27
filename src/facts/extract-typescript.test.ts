@@ -380,6 +380,17 @@ describe('facts/extract-typescript params', () => {
     expect(store.params).toMatchObject([{ name: 'service', assignedTo: [] }]);
   });
 
+  // A default is a value the signature reaches for, not a name it binds. Reading
+  // it as one lets an assignment that mentions the fallback be credited to the
+  // parameter, inventing an outside origin for something built right here.
+  it('does not read the value a default falls back to as a name the parameter binds', async () => {
+    const store = await extract(
+      `class A {\n  private svc: S;\n  constructor({ injected = fallback }: Deps) {\n    this.svc = fallback;\n  }\n}\n`,
+    );
+
+    expect(store.params).toMatchObject([{ assignedTo: [] }]);
+  });
+
   // The member has to be the class's own. `target.svc = service` fills
   // something the class was handed, and reading it as the class's own member
   // would invent a collaborator out of a write to a stranger.
