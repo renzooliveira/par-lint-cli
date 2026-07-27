@@ -10,6 +10,14 @@
 
 export type FunctionKind = 'function' | 'method' | 'lambda' | 'constructor' | 'getter' | 'setter';
 
+/**
+ * The `name` a function gets when the source reaches it by no name at all — a
+ * callback written where it is passed. Part of the schema rather than of one
+ * extractor because a rule that treats the nameless case apart has to be able
+ * to recognize it without knowing which extractor filled the table.
+ */
+export const ANONYMOUS_FUNCTION = '(anonymous)';
+
 export interface FunctionFact {
   id: string;
   name: string;

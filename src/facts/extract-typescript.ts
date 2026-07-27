@@ -1,5 +1,6 @@
 import { getFileRoot, type AstNode } from '../adapters/ast-grep.js';
 import { hashText } from '../engine/cache.js';
+import { ANONYMOUS_FUNCTION } from './schema.js';
 import type {
   ClassFact,
   FactStore,
@@ -163,7 +164,7 @@ function methodKindOf(node: AstNode): FunctionKind {
 }
 
 function nameOf(node: AstNode, hint: string | null): string {
-  return node.field('name')?.text() ?? hint ?? '(anonymous)';
+  return node.field('name')?.text() ?? hint ?? ANONYMOUS_FUNCTION;
 }
 
 function toFunctionFact(
@@ -317,7 +318,7 @@ function toClassFact(node: AstNode, index: number): ClassFact {
 
   return {
     id: `c${index}`,
-    name: node.field('name')?.text() ?? '(anonymous)',
+    name: node.field('name')?.text() ?? ANONYMOUS_FUNCTION,
     line: node.range().start.line + 1,
     methodCount: members.filter((member) => kindOf(member) === METHOD_KIND).length,
     fieldCount: members.filter((member) => kindOf(member) === FIELD_KIND).length,
@@ -372,7 +373,7 @@ function walk(node: AstNode, scope: Scope, state: State): void {
   if (nodeKind === FIELD_KIND && scope.owner) {
     tables.fields.push({
       classId: scope.owner,
-      name: node.field('name')?.text() ?? '(anonymous)',
+      name: node.field('name')?.text() ?? ANONYMOUS_FUNCTION,
       typeText: typeTextOf(node),
       initCall: initCallOf(node),
       decorators: decoratorsOf(node),
