@@ -357,6 +357,20 @@ reproduzidos por sonda antes da correção:
 O revisor confirmou nesta rodada, por mutação, que os oito mecanismos da rodada 7 têm teste que morre
 sem eles, e mediu o custo da extração em +1,12% sobre 40 arquivos — dentro do ruído.
 
+**A rodada 9 devolveu ACCEPT, sem MAJOR nem MINOR.** As três correções da rodada 8 morreram por
+mutação: remover o guard de corpo do `isClass` derruba três testes, remover o kind `class` derruba
+exatamente as duas regressões de classe-expressão, e restaurar o filtro antigo de `classId` deixa
+vermelho o teste do receptor externo. Sondas de classe aninhada — dentro de método, de campo
+estático, de decorator e de outra classe-expressão — preservaram `ClassFact`, `FieldFact.classId`,
+`FunctionFact.owner`, `RefFact.classId`, `fieldCount` e `methodCount`. O custo pareado sobre 40 ASTs
+aquecidas ficou em +1,88%, compatível com o +1,12% já documentado. O único ponto anotado é o
+trade-off aceito do bail: um `this.<campo>` de objeto literal pode esconder um verdadeiro positivo,
+mas o store não tem como provar o receptor dinâmico, e contá-lo recriaria o falso positivo que
+`fa63951` fechou.
+
+**Estado ao fim da regra:** 773 testes (2 skipped), self-scan em 0 issues, `fixtures/` em 28 achados
+e 16 testes no `.test.ts` da regra. Próxima da fila: `data-clumps`.
+
 ### Fase 4 — DSL declarativa (4.5)
 
 - `select` / `where` / `group_by` / `having` sobre as tabelas
